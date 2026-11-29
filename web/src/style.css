@@ -261,6 +261,10 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
   font-weight: 600;
   color: var(--muted);
 }
+.date-time-field { position: relative; display: flex; gap: 0.25rem; }
+.date-time-field > input[type="text"] { flex: 1 1 0; width: 100%; padding-inline: 0.45rem; font-variant-numeric: tabular-nums; }
+.date-time-field > button { flex: 0 0 auto; padding-inline: 0.4rem; }
+.native-picker { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }
 
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; margin-top: 0.9rem; padding: 0.95rem; }
 .panel > :not(:first-child) { margin-top: 0.65rem; }
@@ -269,11 +273,14 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.55rem; }
 .section-heading button { min-height: 36px; }
 
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--border); padding-top: 0.85rem; }
-.summary-body { display: grid; }
-.summary-body > * { grid-area: 1 / 1; }
-.stats.placeholder { visibility: hidden; }
-.summary-status { align-self: center; margin: 0; padding-top: 0.85rem; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.summary-body { min-height: 5rem; }
+.summary-body > p { padding-top: 1.55rem; }
+.route-summary { display: grid; gap: 0.5rem; border-top: 1px solid var(--border); padding: 0.65rem 0; }
+.route-summary:last-child { padding-bottom: 0; }
+.route-summary h3 { display: flex; align-items: center; gap: 0.4rem; min-width: 0; overflow-wrap: anywhere; font-size: 0.9rem; }
+.route-summary button { flex: 0 0 auto; }
+.route-summary button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .stats > div, .setting-row > div:first-child { display: flex; flex-direction: column; gap: 0.2rem; }
 .stats strong { font: 550 clamp(0.93rem, 1.5vw, 1.1rem)/1.35 var(--mono); letter-spacing: -0.035em; }
 .stats small { font-size: 0.74rem; }

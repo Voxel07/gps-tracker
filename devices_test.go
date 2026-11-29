@@ -83,6 +83,14 @@ func TestTrackingDeviceImportAndColors(t *testing.T) {
 	if route.Count != 5 || len(route.Devices) != 5 || route.Devices["device-1"] != phone || route.Devices["device-2"].Name != "GPS Tracker" {
 		t.Fatalf("unexpected attribution for saved tracks: %+v", route.Devices)
 	}
+	if len(route.Streams) != 5 {
+		t.Fatalf("expected an independent summary for each track, got %d summaries", len(route.Streams))
+	}
+	for _, summary := range route.Streams {
+		if summary.Count != 1 || summary.Distance != 0 || summary.Latest.Stream != summary.Stream {
+			t.Fatalf("summary combined independent tracks: %+v", summary)
+		}
+	}
 	for _, point := range route.Points {
 		switch point.Lat {
 		case 48, 48.1:

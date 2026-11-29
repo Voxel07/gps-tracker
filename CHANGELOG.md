@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.0.7] - 2026-11-29
+## [0.0.8] - 29.11.2026
+
+### Changed
+
+- **Separate route summaries** show point count, distance, and latest time for each recorded or imported track, including tracks assigned to the same device. Use **Show only** to isolate a track on the map.
+- **Date and time formatting** uses `DD.MM.YYYY` dates and 24-hour times in your local time zone throughout the app.
+
+### Fixed
+
+- **Automatic map range after import** fills in the start and end times from the imported track.
+
+## [0.0.7] - 29.11.2026
 
 ### Added
 
@@ -15,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Reusable tracking devices** let you assign imports to a saved device or create one during import. Each device has a distinct default map color that you can edit in Import or Settings. The color applies to imported tracks and live GPSLogger uploads.
 - **Version in Profile** displays the latest release version and indicates when the build includes unreleased changes.
 
-## [0.0.6] - 2026-11-23
+## [0.0.6] - 23.11.2026
 
 ### Fixed
 - **No layout jump when switching periods on mobile**: The route summary keeps the same height while a day, month or year loads or has no points, so the map no longer resizes when you step between periods.
@@ -23,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - **Immich photos panel on mobile**: Photos are shown only as markers on the map on phones, which leaves more room for the map. Tapping a marker still opens the photo preview. The panel remains in the desktop sidebar.
 
-## [0.0.5] - 2026-11-23
+## [0.0.5] - 23.11.2026
 
 ### Security
 - **Whole app behind Authentik**: The server now refuses to serve the web app (HTML, scripts, styles, service worker) without a valid session. Signed-out page loads redirect straight to Authentik and return to the requested page after sign-in. Only `/api/upload` (device keys), `/healthz`, `/auth/*`, the manifest, and the app icons remain public.
@@ -46,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Map layers panel and legend in the sidebar**: The base map is still chosen with the switcher on the map. The route, gap and photo visibility toggles are gone, so all three are always shown.
 - **Expand panel button on mobile**: No longer needed now that the panel sits fully under the map.
 
-## [0.0.4] - 2026-11-21
+## [0.0.4] - 21.11.2026
 
 ### Changed
 - **Preserve map zoom in edit mode**: Entering or leaving route edit mode no longer resets the current zoom level or map view.
@@ -61,7 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Route summary Export GPX button**: Removed the duplicate Export GPX button from the Route summary panel (GPX export remains in the Profile page).
 - **Profile Appearance section**: Removed the redundant Appearance section and theme button from the Profile page (the theme toggle remains in the topbar).
 
-## [0.0.3] - 2026-11-21
+## [0.0.3] - 21.11.2026
 
 ### Added
 - **GPX export for custom date periods** (`GET /api/export`): Export full-resolution GPX 1.1 tracks (preserving streams, segment breaks, and edited points) for any chosen date/time period via the Profile page (with presets for Current view, Today, Last 7 days, This month, and This year) or directly from the Route summary panel.
@@ -81,13 +92,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Database schema v2**: Added `refresh_tokens`, `upload_history`, and `points.edited_time` with automatic migration and indexing.
 - **Content Security Policy**: Allowed configured map tile providers in `img-src` and enabled gzip compression for `application/gpx+xml` exports.
 
-## [0.0.2] - 2026-11-20
+## [0.0.2] - 20.11.2026
 
 ### Added
 - Database schema versioning (`PRAGMA user_version`), security headers, gzip compression, and point deletion support.
 - Dependency version pinning and Renovate configuration.
 
-## [0.0.1] - 2026-11-20
+## [0.0.1] - 20.11.2026
 
 ### Added
 - Initial release of GPS Tracker with Go backend, SQLite storage, Svelte/Leaflet frontend, Authentik OIDC sign-in, GPSLogger uploads, route editing, GPX/CSV import, Immich photo overlay, and Docker/PWA support.

@@ -254,7 +254,7 @@
         <div><dt>Invalid</dt><dd>{summary.invalid.toLocaleString()}</dd></div>
       </dl>
       {#if summary.from !== null && summary.to !== null}
-        <p class="muted import-span">Time span: {when(summary.from)} – {when(summary.to)}</p>
+        <p class="muted import-span">Recorded time span · {when(summary.from)} – {when(summary.to)}</p>
       {/if}
     {/if}
 

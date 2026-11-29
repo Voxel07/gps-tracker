@@ -5,6 +5,7 @@
   import RouteMap from './RouteMap.svelte';
   import ProfilePage from './ProfilePage.svelte';
   import Import from './Import.svelte';
+  import DateTimeField from './DateTimeField.svelte';
   import PhotoLightbox from './PhotoLightbox.svelte';
   import {
     adjacent,
@@ -12,16 +13,17 @@
     applyTheme,
     calendarRange,
     emptyRoute,
+    formatDate,
     formatDistance,
+    formatTime,
     getInitialMapLayer,
     getInitialTheme,
     heading,
     json,
-    localDateTime,
-    localDay,
     mapRouteColors,
     message,
     onSessionUpdate,
+    parseDateRange,
     rangeQuery,
     redirectToSignIn,
     refreshSession,
@@ -62,8 +64,8 @@
   let view = $state<View>('Day');
   let anchor = $state(new Date());
   let custom = $state<Range>(initialDay);
-  let fromDate = $state(localDay(initialDay.from));
-  let toDate = $state(localDay(initialDay.to - 1));
+  let fromDate = $state(formatDate(initialDay.from));
+  let toDate = $state(formatDate(initialDay.to - 1));
   let fromTime = $state('');
   let toTime = $state('');
 
@@ -89,6 +91,7 @@
   let signinError = $state('');
   let reload = $state(0);
   let displayedRangeKey = $state('');
+  let routeSelection = $state<{ stream: string; rangeKey: string } | null>(null);
   let routeFitRevision = 0;
   let editRange = $state<Range | null>(null);
   let adding = $state(false);
@@ -103,6 +106,20 @@
   const rangeKey = $derived(rangeQuery(range));
   const editing = $derived(editRange !== null);
   const current = $derived(view !== 'Custom' && calendarRange(view, new Date()).from === selected.from);
+  const shownStream = $derived(!editing && routeSelection?.rangeKey === displayedRangeKey
+    ? route.streams.find((item) => item.stream === routeSelection?.stream)
+    : undefined);
+  const mapRoute = $derived.by((): Route => {
+    if (!shownStream) return route;
+    const { stream } = shownStream;
+    const device = route.devices[stream];
+    return {
+      ...shownStream,
+      points: route.points.filter((point) => point.stream === stream),
+      devices: device ? { [stream]: device } : {},
+      streams: [shownStream],
+    };
+  });
 
   const pendingEditIds = $derived(Object.keys(pendingEdits).map(Number));
   const pendingEditCount = $derived(pendingEditIds.length);
@@ -311,17 +328,17 @@
 
   function applyCustom(event: SubmitEvent) {
     event.preventDefault();
-    const start = +new Date(fromDate + 'T' + (fromTime || '00:00'));
-    const end = toTime ? +new Date(toDate + 'T' + toTime) + 60000 : calendarRange('Day', new Date(toDate + 'T00:00')).to;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-      feedback = 'The end of the range must follow its start.';
+    const next = parseDateRange(fromDate, fromTime, toDate, toTime);
+    if (!next) {
+      feedback = 'Enter valid dates and times with the end on or after the start.';
       return;
     }
-    custom = { from: start, to: end };
+    custom = next;
     feedback = '';
   }
 
   function beginEdit() {
+    routeSelection = null;
     resetDrafts();
     if (route.count <= 4000) {
       editRange = selected;
@@ -479,11 +496,15 @@
   function imported(summary: ImportSummary) {
     closeImport();
     if (summary.from !== null && summary.to !== null) {
-      fromDate = localDay(summary.from);
-      toDate = localDay(summary.to);
-      fromTime = '';
-      toTime = '';
-      custom = { from: calendarRange('Day', new Date(summary.from)).from, to: calendarRange('Day', new Date(summary.to)).to };
+      fromDate = formatDate(summary.from);
+      toDate = formatDate(summary.to);
+      fromTime = formatTime(summary.from);
+      toTime = formatTime(summary.to);
+      // Include both endpoint minutes, matching the precision of the map range controls.
+      custom = {
+        from: Math.floor(summary.from / 60000) * 60000,
+        to: (Math.floor(summary.to / 60000) + 1) * 60000,
+      };
       view = 'Custom';
     }
     feedback = 'Imported ' + summary.added.toLocaleString() + (summary.added === 1 ? ' point.' : ' points.');
@@ -492,6 +513,7 @@
   }
 
   function jumpToUpload(item: RecentUpload) {
+    routeSelection = null;
     editRange = null;
     resetDrafts();
     view = 'Day';
@@ -582,9 +604,15 @@
         </div>
         {#if view === 'Custom' && !editing}
           <form class="range-form" onsubmit={applyCustom}>
-            <div><label>Start date<input type="date" required bind:value={fromDate}></label><label>Time<input type="time" bind:value={fromTime}></label></div>
-            <div><label>End date<input type="date" required bind:value={toDate}></label><label>Time<input type="time" bind:value={toTime}></label></div>
-            <button class="primary">Apply range</button>
+            <div>
+              <DateTimeField label="Start date" kind="date" required bind:value={fromDate} />
+              <DateTimeField label="Start time" kind="time" bind:value={fromTime} />
+            </div>
+            <div>
+              <DateTimeField label="End date" kind="date" required bind:value={toDate} />
+              <DateTimeField label="End time" kind="time" bind:value={toTime} />
+            </div>
+            <button class="primary">Apply map range</button>
           </form>
         {/if}
 
@@ -669,18 +697,12 @@
                       <strong>New point {i + 1}</strong>
                       <button type="button" class="mini-remove" aria-label={'Remove point ' + (i + 1)} onclick={() => removeWaypoint(i)}><Icon name="close" /></button>
                     </div>
-                    <label class="waypoint-field">
-                      Time
-                      <input
-                        type="datetime-local"
-                        step="1"
-                        value={localDateTime(waypoint.time)}
-                        onchange={(event) => {
-                          const value = +new Date(event.currentTarget.value);
-                          if (Number.isFinite(value)) waypoints[i].time = value;
-                        }}
-                      >
-                    </label>
+                    <DateTimeField
+                      label="Time"
+                      kind="datetime-local"
+                      value={whenShort(waypoint.time)}
+                      onTimeChange={(time) => waypoints[i].time = time}
+                    />
                     <div class="coord-grid">
                       <label class="waypoint-field">
                         Lat
@@ -757,20 +779,14 @@
                       >
                     </label>
                   </div>
-                  <label class="waypoint-field">
-                    Recording time
-                    <input
-                      type="datetime-local"
-                      step="1"
-                      value={localDateTime(selectedDraft.time)}
-                      onchange={(event) => {
-                        const val = +new Date(event.currentTarget.value);
-                        if (Number.isFinite(val) && selectedPoint && selectedDraft) {
-                          setPointDraft(selectedPoint, { ...selectedDraft, time: val });
-                        }
-                      }}
-                    >
-                  </label>
+                  <DateTimeField
+                    label="Recording time"
+                    kind="datetime-local"
+                    value={whenShort(selectedDraft.time)}
+                    onTimeChange={(time) => {
+                      if (selectedPoint && selectedDraft) setPointDraft(selectedPoint, { ...selectedDraft, time });
+                    }}
+                  />
 
                   <div class="edit-actions">
                     {#if selectedPoint.id in pendingEdits}
@@ -831,18 +847,41 @@
               <h2><Icon name="route" />Route summary</h2>
               <button type="button" disabled={loading || route.count === 0} onclick={beginEdit}><Icon name="edit" size={14} />Edit route</button>
             </div>
-            <!-- Stats and status message share one grid cell so the panel keeps
-                 the same height while switching periods (no layout jump on mobile). -->
             <div class="summary-body">
-              <div class="stats" class:placeholder={loading || route.count === 0} aria-hidden={loading || route.count === 0}>
-                <div><strong>{route.count.toLocaleString()}</strong><small>Points</small></div>
-                <div><strong>{formatDistance(route.distance)}</strong><small>Distance</small></div>
-                <div><strong>{route.latest ? new Date(route.latest.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '–'}</strong><small>Latest</small></div>
-              </div>
               {#if loading}
-                <p class="muted summary-status" role="status">Loading route…</p>
-              {:else if route.count === 0}
-                <p class="muted summary-status">No points recorded in this period.</p>
+                <p class="muted" role="status">Loading routes…</p>
+              {:else if route.streams.length === 0}
+                <p class="muted">No points recorded in this period.</p>
+              {:else}
+                {#if shownStream}
+                  <button type="button" class="plain" onclick={() => routeSelection = null}>Show all routes</button>
+                {/if}
+                <div class="route-summaries">
+                  {#each route.streams as summary (summary.stream)}
+                    {@const device = route.devices[summary.stream]}
+                    {@const source = summary.stream.startsWith('import-') ? 'Imported' : 'Recorded'}
+                    {@const name = device ? device.name + ' · ' + source : source + ' route'}
+                    {@const isolated = shownStream?.stream === summary.stream}
+                    <article class="route-summary" aria-label={name}>
+                      <div class="section-heading">
+                        <h3><span class="device-swatch" style:background={device?.color ?? routeColors.route} aria-hidden="true"></span>{name}</h3>
+                        {#if route.streams.length > 1}
+                          <button
+                            type="button"
+                            aria-label={'Show only ' + name + ' on the map'}
+                            aria-pressed={isolated}
+                            onclick={() => routeSelection = isolated ? null : { stream: summary.stream, rangeKey: displayedRangeKey }}
+                          >{isolated ? 'Showing only' : 'Show only'}</button>
+                        {/if}
+                      </div>
+                      <div class="stats">
+                        <div><strong>{summary.count.toLocaleString()}</strong><small>Points</small></div>
+                        <div><strong>{formatDistance(summary.distance)}</strong><small>Distance</small></div>
+                        <div><strong title={when(summary.latest.time)}>{formatTime(summary.latest.time)}</strong><small>Latest</small></div>
+                      </div>
+                    </article>
+                  {/each}
+                </div>
               {/if}
             </div>
           </section>
@@ -868,7 +907,7 @@
                       alt={'Photo from ' + when(photo.time)}
                       loading="lazy"
                     >
-                    <span>{new Date(photo.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span>{formatTime(photo.time)}</span>
                   </button>
                 {/each}
               </div>
@@ -880,9 +919,9 @@
 
     <section class="map-area" aria-label="Map">
       <RouteMap
-        route={offline || !user ? emptyRoute : route}
+        route={offline || !user ? emptyRoute : mapRoute}
         photos={offline || !user ? [] : photos}
-        fitKey={displayedRangeKey}
+        fitKey={displayedRangeKey + ':' + (shownStream?.stream ?? '')}
         {mapLayer}
         {routeColors}
         preview={importPreview}

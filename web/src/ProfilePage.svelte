@@ -2,7 +2,8 @@
   import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
   import DeviceForm from './DeviceForm.svelte';
-  import { api, calendarRange, downloadGPX, formatCoords, json, localDay, message, when, whenShort } from './model';
+  import DateTimeField from './DateTimeField.svelte';
+  import { api, calendarRange, downloadGPX, formatCoords, formatDate, json, message, parseDateRange, when, whenShort } from './model';
   import type { Immich, Key, Range, RecentUpload, TrackingDevice } from './model';
 
   let {
@@ -57,8 +58,8 @@
   const showingSavedMask = $derived(!!immich?.connected && !editingPhotoKey && photoKey === '');
 
   function setExportDates(range: Range) {
-    exportFromDate = localDay(range.from);
-    exportToDate = localDay(Math.max(range.from, range.to - 1));
+    exportFromDate = formatDate(range.from);
+    exportToDate = formatDate(Math.max(range.from, range.to - 1));
     exportFromTime = '';
     exportToTime = '';
   }
@@ -83,19 +84,16 @@
 
   async function handleExport(event: SubmitEvent) {
     event.preventDefault();
-    const start = +new Date(exportFromDate + 'T' + (exportFromTime || '00:00'));
-    const end = exportToTime
-      ? +new Date(exportToDate + 'T' + exportToTime) + 60000
-      : calendarRange('Day', new Date(exportToDate + 'T00:00')).to;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-      error = 'The end of the export range must follow its start.';
+    const range = parseDateRange(exportFromDate, exportFromTime, exportToDate, exportToTime);
+    if (!range) {
+      error = 'Enter valid export dates and times with the end on or after the start.';
       return;
     }
     exporting = true;
     error = '';
     notice = '';
     try {
-      const filename = await downloadGPX({ from: start, to: end });
+      const filename = await downloadGPX(range);
       notice = 'Exported ' + filename + '.';
     } catch (err) {
       error = message(err);
@@ -220,12 +218,12 @@
         </div>
         <form class="range-form" onsubmit={handleExport}>
           <div>
-            <label>Start date<input type="date" required bind:value={exportFromDate} disabled={exporting}></label>
-            <label>Time<input type="time" bind:value={exportFromTime} disabled={exporting}></label>
+            <DateTimeField label="Start date" kind="date" required bind:value={exportFromDate} disabled={exporting} />
+            <DateTimeField label="Start time" kind="time" bind:value={exportFromTime} disabled={exporting} />
           </div>
           <div>
-            <label>End date<input type="date" required bind:value={exportToDate} disabled={exporting}></label>
-            <label>Time<input type="time" bind:value={exportToTime} disabled={exporting}></label>
+            <DateTimeField label="End date" kind="date" required bind:value={exportToDate} disabled={exporting} />
+            <DateTimeField label="End time" kind="time" bind:value={exportToTime} disabled={exporting} />
           </div>
           <button type="submit" class="primary" disabled={exporting || !exportFromDate || !exportToDate}>
             {exporting ? 'Exporting GPX…' : 'Export GPX'}

@@ -184,8 +184,8 @@
     function drawRun(stream: string) {
       const device = devices[stream];
       line(run, device?.color ?? routeColor);
-      if (run.length === 1 && device) {
-        L.circleMarker(run[0], { radius: 4, color: '#fff', weight: 1.5, fillColor: device.color, fillOpacity: 1, interactive: false })
+      if (run.length === 1) {
+        L.circleMarker(run[0], { radius: 4, color: '#fff', weight: 1.5, fillColor: device?.color ?? routeColor, fillOpacity: 1, interactive: false })
           .addTo(routeLayer);
       }
     }
@@ -212,9 +212,11 @@
       L.marker(loc(route.latest), { icon: dot('latest', 20, device?.color), title: label.textContent, zIndexOffset: 300 })
         .bindPopup(label).addTo(routeLayer);
     }
-    if (!preview && points.length > 0 && fitted !== fitKey) {
+    if (!preview && (points.length > 0 || route.latest) && fitted !== fitKey) {
       fitted = fitKey;
-      map.fitBounds(L.latLngBounds(points.map(loc)), { padding: [46, 46], maxZoom: 15, animate: false });
+      const bounds = L.latLngBounds(points.map(loc));
+      if (route.latest) bounds.extend(loc(route.latest));
+      map.fitBounds(bounds, { padding: [46, 46], maxZoom: 15, animate: false });
     }
   });
 

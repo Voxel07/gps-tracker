@@ -91,6 +91,7 @@ type routeResult struct {
 	Points   []fix
 	Latest   *fix
 	Devices  map[string]trackingDevice
+	Streams  []routeStreamSummary
 }
 
 func TestAccountIsolationAndRouteEditing(t *testing.T) {

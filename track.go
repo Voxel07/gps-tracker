@@ -240,6 +240,13 @@ func isGap(previous, point fix) bool {
 	return point.BreakBefore || (!point.Estimated && !previous.Estimated && point.Time-previous.Time > gapMillis)
 }
 
+type routeStreamSummary struct {
+	Stream   string  `json:"stream"`
+	Count    int64   `json:"count"`
+	Distance float64 `json:"distance"`
+	Latest   fix     `json:"latest"`
+}
+
 func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	start, end, ok := timeRange(r)
 	if !ok {
@@ -272,6 +279,7 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	}
 	defer rows.Close()
 	points := make([]fix, 0, min(count, limit))
+	streams := []routeStreamSummary{}
 	var last fix
 	var latest *fix
 	var index int64
@@ -295,9 +303,17 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 			latest = &current
 		}
 		newStream := last.ID == 0 || point.Stream != last.Stream
+		if newStream {
+			streams = append(streams, routeStreamSummary{Stream: point.Stream})
+		}
+		summary := &streams[len(streams)-1]
+		summary.Count++
 		point.BreakBefore = !newStream && isGap(last, point)
+		summary.Latest = point
 		if !newStream && !point.BreakBefore {
-			distance += distanceMeters(last.Lat, last.Lon, point.Lat, point.Lon)
+			meters := distanceMeters(last.Lat, last.Lon, point.Lat, point.Lon)
+			distance += meters
+			summary.Distance += meters
 		}
 		if newStream || point.BreakBefore {
 			if last.ID != 0 {
@@ -320,7 +336,10 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	}
 	points = trimOverview(points, limit)
 	rows.Close()
-	devices, err := routeDevices(ctx, tx, user.ID, points, latest)
+	for index := range streams {
+		streams[index].Distance = math.Round(streams[index].Distance)
+	}
+	devices, err := routeDevices(ctx, tx, user.ID, streams)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -329,19 +348,20 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 		serverError(w, err)
 		return
 	}
-	jsonResponse(w, http.StatusOK, map[string]any{"points": points, "latest": latest, "count": count, "distance": math.Round(distance), "devices": devices})
+	jsonResponse(w, http.StatusOK, map[string]any{
+		"points": points, "latest": latest, "count": count, "distance": math.Round(distance),
+		"devices": devices, "streams": streams,
+	})
 }
 
-func routeDevices(ctx context.Context, tx *sql.Tx, userID int64, points []fix, latest *fix) (map[string]trackingDevice, error) {
+func routeDevices(ctx context.Context, tx *sql.Tx, userID int64, summaries []routeStreamSummary) (map[string]trackingDevice, error) {
 	devices := make(map[string]trackingDevice)
-	if latest == nil {
+	if len(summaries) == 0 {
 		return devices, nil
 	}
-	streams := []string{latest.Stream}
-	for index, point := range points {
-		if index == 0 || points[index-1].Stream != point.Stream {
-			streams = append(streams, point.Stream)
-		}
+	streams := make([]string, len(summaries))
+	for index, summary := range summaries {
+		streams[index] = summary.Stream
 	}
 	names, err := json.Marshal(streams)
 	if err != nil {

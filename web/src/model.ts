@@ -65,12 +65,14 @@ export type Point = {
   breakBefore: boolean;
 };
 export type TrackingDevice = { id: number; name: string; color: string };
+export type RouteStream = { stream: string; count: number; distance: number; latest: Point };
 export type Route = {
   points: Point[];
   latest: Point | null;
   count: number;
   distance: number;
   devices: Record<string, TrackingDevice>;
+  streams: RouteStream[];
 };
 export type Photo = { id: string; time: number; lat: number; lon: number; estimated: boolean };
 export type Key = { id: number; name: string; lastUsed: number | null; revoked: number | null };
@@ -110,7 +112,7 @@ export type ImportProgressState = {
   duplicates: number;
 };
 
-export const emptyRoute: Route = { points: [], latest: null, count: 0, distance: 0, devices: {} };
+export const emptyRoute: Route = { points: [], latest: null, count: 0, distance: 0, devices: {}, streams: [] };
 
 const THEME_KEY = 'gps-tracker-theme';
 const LAYER_KEY = 'gps-tracker-map-layer';
@@ -184,26 +186,57 @@ export function adjacent(view: Exclude<View, 'Custom'>, date: Date, step: number
 }
 
 export function heading(view: View, range: Range): string {
-  const from = new Date(range.from);
-  if (view === 'Day') return from.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  if (view === 'Month') return from.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  if (view === 'Year') return String(from.getFullYear());
-  const format = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  return format.formatRange(from, new Date(range.to - 1));
+  if (view === 'Year') return String(new Date(range.from).getFullYear());
+  const from = formatDate(range.from);
+  const to = formatDate(range.to - 1);
+  return from === to ? from : from + ' – ' + to;
 }
+
+const pad = (value: number) => String(value).padStart(2, '0');
 
 export function localDay(value: number) {
   const date = new Date(value);
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  return [String(date.getFullYear()).padStart(4, '0'), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
 }
 
 export function localDateTime(value: number) {
-  const d = new Date(value);
-  return localDay(value) + 'T' + [d.getHours(), d.getMinutes(), d.getSeconds()].map((part) => String(part).padStart(2, '0')).join(':');
+  return localDay(value) + 'T' + formatTime(value, true);
 }
 
-export const when = (value: number) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-export const whenShort = (value: number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export function formatDate(value: number) {
+  const date = new Date(value);
+  return [pad(date.getDate()), pad(date.getMonth() + 1), String(date.getFullYear()).padStart(4, '0')].join('.');
+}
+
+export function formatTime(value: number, seconds = false) {
+  const date = new Date(value);
+  const time = pad(date.getHours()) + ':' + pad(date.getMinutes());
+  return seconds ? time + ':' + pad(date.getSeconds()) : time;
+}
+
+export const datePattern = '[0-9]{2}\\.[0-9]{2}\\.[0-9]{4}';
+export const timePattern = '(?:[01][0-9]|2[0-3]):[0-5][0-9]';
+export const timeWithSecondsPattern = timePattern + '(?::[0-5][0-9])?';
+const dateCheck = new RegExp('^' + datePattern + '$');
+const timeCheck = new RegExp('^' + timeWithSecondsPattern + '$');
+
+export function parseLocalDateTime(date: string, time: string) {
+  if (!dateCheck.test(date) || !timeCheck.test(time)) return NaN;
+  const isoDate = date.split('.').reverse().join('-');
+  const value = +new Date(isoDate + 'T' + time);
+  return Number.isFinite(value) && formatDate(value) === date && formatTime(value, time.length > 5) === time ? value : NaN;
+}
+
+export function parseDateRange(fromDate: string, fromTime: string, toDate: string, toTime: string): Range | null {
+  const from = parseLocalDateTime(fromDate, fromTime || '00:00');
+  const end = parseLocalDateTime(toDate, toTime || '00:00');
+  if (!Number.isFinite(from) || !Number.isFinite(end)) return null;
+  const to = toTime ? end + 60000 : calendarRange('Day', new Date(end)).to;
+  return from < to ? { from, to } : null;
+}
+
+export const when = (value: number) => formatDate(value) + ' ' + formatTime(value);
+export const whenShort = (value: number) => formatDate(value) + ' ' + formatTime(value, true);
 export const message = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
 export const rangeQuery = (range: Range) => 'from=' + range.from + '&to=' + range.to;
 
