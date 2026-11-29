@@ -70,6 +70,7 @@
   let toTime = $state('');
 
   let route = $state<Route>(emptyRoute);
+  let editRoute = $state<Route>(emptyRoute);
   let photos = $state<Photo[]>([]);
   let photoPartial = $state(false);
   let photoError = $state('');
@@ -93,7 +94,7 @@
   let displayedRangeKey = $state('');
   let routeSelection = $state<{ stream: string; rangeKey: string } | null>(null);
   let routeFitRevision = 0;
-  let editRange = $state<Range | null>(null);
+  let editSession = $state<{ range: Range; stream?: string } | null>(null);
   let adding = $state(false);
   let edge = $state<Edge | null>(null);
   let selectedPoint = $state<Point | null>(null);
@@ -102,21 +103,21 @@
   let waypoints = $state<Waypoint[]>([]);
 
   const selected = $derived(view === 'Custom' ? custom : calendarRange(view, anchor));
-  const range = $derived(editRange ?? selected);
+  const range = $derived(editSession?.range ?? selected);
   const rangeKey = $derived(rangeQuery(range));
-  const editing = $derived(editRange !== null);
+  const editing = $derived(editSession !== null);
   const current = $derived(view !== 'Custom' && calendarRange(view, new Date()).from === selected.from);
-  const shownStream = $derived(!editing && routeSelection?.rangeKey === displayedRangeKey
+  const shownStream = $derived(routeSelection?.rangeKey === displayedRangeKey
     ? route.streams.find((item) => item.stream === routeSelection?.stream)
     : undefined);
   const mapRoute = $derived.by((): Route => {
+    if (editing) return { ...editRoute, devices: route.devices };
     if (!shownStream) return route;
     const { stream } = shownStream;
-    const device = route.devices[stream];
     return {
       ...shownStream,
       points: route.points.filter((point) => point.stream === stream),
-      devices: device ? { [stream]: device } : {},
+      devices: route.devices,
       streams: [shownStream],
     };
   });
@@ -132,10 +133,10 @@
 
   const selectedNeighbors = $derived.by(() => {
     if (!selectedPoint) return { prev: null as Point | null, next: null as Point | null };
-    const idx = route.points.findIndex((p) => p.id === selectedPoint!.id);
+    const idx = editRoute.points.findIndex((p) => p.id === selectedPoint!.id);
     if (idx < 0) return { prev: null, next: null };
-    const candidatePrev = route.points[idx - 1] ?? null;
-    const candidateNext = route.points[idx + 1] ?? null;
+    const candidatePrev = editRoute.points[idx - 1] ?? null;
+    const candidateNext = editRoute.points[idx + 1] ?? null;
     return {
       prev: candidatePrev && candidatePrev.stream === selectedPoint.stream && candidatePrev.time < selectedPoint.time ? candidatePrev : null,
       next: candidateNext && candidateNext.stream === selectedPoint.stream && selectedPoint.time < candidateNext.time ? candidateNext : null,
@@ -270,19 +271,28 @@
   }
 
   $effect(() => {
-    const query = rangeKey;
-    const detail = editing;
+    const query = new URLSearchParams(rangeKey);
+    const edit = editSession;
     void reload;
     if (!user || offline) return;
     const controller = new AbortController();
     loading = true;
     routeError = '';
-    if (!detail) route = emptyRoute;
-    void api<Route>('/api/route?' + query + (detail ? '&detail=1' : ''), { signal: controller.signal })
+    if (edit) {
+      query.set('detail', '1');
+      if (edit.stream) query.set('stream', edit.stream);
+    } else {
+      route = emptyRoute;
+    }
+    void api<Route>('/api/route?' + query, { signal: controller.signal })
       .then((result) => {
         if (!controller.signal.aborted) {
-          route = result;
-          displayedRangeKey = query + ':' + routeFitRevision;
+          if (edit) {
+            editRoute = result;
+          } else {
+            route = result;
+            displayedRangeKey = query + ':' + routeFitRevision;
+          }
         }
       })
       .catch((err) => { if (!controller.signal.aborted) routeError = message(err); })
@@ -338,14 +348,21 @@
   }
 
   function beginEdit() {
-    routeSelection = null;
     resetDrafts();
-    if (route.count <= 4000) {
-      editRange = selected;
-    } else if (route.latest) {
-      const day = calendarRange('Day', new Date(route.latest.time));
+    editRoute = emptyRoute;
+    const target = shownStream ?? route;
+    let editRange = selected;
+    if (target.count > 4000 && target.latest) {
+      const day = calendarRange('Day', new Date(target.latest.time));
       editRange = { from: Math.max(day.from, selected.from), to: Math.min(day.to, selected.to) };
     }
+    editSession = { range: editRange, stream: shownStream?.stream };
+  }
+
+  function routeName(stream: string) {
+    const device = route.devices[stream];
+    const source = stream.startsWith('import-') ? 'Imported' : 'Recorded';
+    return device ? device.name + ' · ' + source : source + ' route';
   }
 
   function setPointDraft(point: Point, next: Waypoint) {
@@ -420,7 +437,7 @@
     const hasWaypoints = adding && edge !== null && waypoints.length > 0;
     if (idsToSave.length === 0 && !hasWaypoints) {
       if (exitAfter) {
-        editRange = null;
+        editSession = null;
         resetDrafts();
       }
       return;
@@ -428,7 +445,7 @@
     saving = true;
     editError = '';
     try {
-      const pointById = new Map(route.points.map((p) => [p.id, p]));
+      const pointById = new Map(editRoute.points.map((p) => [p.id, p]));
       let savedPoints = 0;
       for (const id of idsToSave) {
         const original = pointById.get(id);
@@ -452,7 +469,7 @@
         addedCount = waypoints.length;
       }
       resetDrafts();
-      if (exitAfter) editRange = null;
+      if (exitAfter) editSession = null;
       if (savedPoints > 0 && addedCount > 0) {
         feedback = `Saved ${savedPoints} edited and ${addedCount} added points.`;
       } else if (savedPoints > 0) {
@@ -514,7 +531,7 @@
 
   function jumpToUpload(item: RecentUpload) {
     routeSelection = null;
-    editRange = null;
+    editSession = null;
     resetDrafts();
     view = 'Day';
     anchor = new Date(item.recordedAt);
@@ -631,7 +648,7 @@
                 disabled={saving}
               >{saving ? 'Saving…' : 'Done'}</button>
             </div>
-            <p class="muted">{heading('Custom', range)}</p>
+            <p class="muted">{editSession?.stream ? routeName(editSession.stream) + ' · ' : ''}{heading('Custom', range)}</p>
 
             {#if hasUnsavedWork || (adding && edge !== null)}
               <div class="edit-top-bar">
@@ -673,7 +690,7 @@
                 role="tab"
                 aria-selected={adding}
                 class:active={adding}
-                disabled={loading || saving || route.points.length < 2}
+                disabled={loading || saving || editRoute.points.length < 2}
                 onclick={() => { adding = true; selectedPoint = null; confirmDelete = false; editError = ''; }}
               >Add between</button>
             </div>
@@ -853,14 +870,13 @@
               {:else if route.streams.length === 0}
                 <p class="muted">No points recorded in this period.</p>
               {:else}
-                {#if shownStream}
-                  <button type="button" class="plain" onclick={() => routeSelection = null}>Show all routes</button>
+                {#if route.streams.length > 1}
+                  <button type="button" class="plain" aria-pressed={!shownStream} onclick={() => routeSelection = null}>Show all routes</button>
                 {/if}
                 <div class="route-summaries">
                   {#each route.streams as summary (summary.stream)}
                     {@const device = route.devices[summary.stream]}
-                    {@const source = summary.stream.startsWith('import-') ? 'Imported' : 'Recorded'}
-                    {@const name = device ? device.name + ' · ' + source : source + ' route'}
+                    {@const name = routeName(summary.stream)}
                     {@const isolated = shownStream?.stream === summary.stream}
                     <article class="route-summary" aria-label={name}>
                       <div class="section-heading">
@@ -871,7 +887,7 @@
                             aria-label={'Show only ' + name + ' on the map'}
                             aria-pressed={isolated}
                             onclick={() => routeSelection = isolated ? null : { stream: summary.stream, rangeKey: displayedRangeKey }}
-                          >{isolated ? 'Showing only' : 'Show only'}</button>
+                          >Show only</button>
                         {/if}
                       </div>
                       <div class="stats">

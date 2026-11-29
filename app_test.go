@@ -147,6 +147,36 @@ func TestAccountIsolationAndRouteEditing(t *testing.T) {
 	upload(bobKey, first, 204)
 }
 
+func TestRouteDetailUsesSelectedStream(t *testing.T) {
+	a, alice, bob := testApp(t)
+	handler := a.routes()
+	_, err := a.db.Exec(`
+		WITH RECURSIVE fixes(n) AS (
+			SELECT 0 UNION ALL SELECT n + 1 FROM fixes WHERE n < 4000
+		)
+		INSERT INTO points (user_id, stream, recorded_at, lat, lon)
+		SELECT 1, 'import-example-1', 1735729200000 + n * 1000, 51, 0.1 FROM fixes;
+		INSERT INTO points (user_id, stream, recorded_at, lat, lon) VALUES
+			(1, 'device-1', 1735722000000, 51.5, 0.1),
+			(1, 'device-1', 1735722060000, 51.6, 0.1);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := "/api/route?from=1735689600000&to=1735776000000&detail=1"
+	request(t, handler, "GET", path, alice, "", nil, 422)
+	request(t, handler, "GET", path+"&stream=import-example-1", alice, "", nil, 422)
+	detail := decode[routeResult](t, request(t, handler, "GET", path+"&stream=device-1", alice, "", nil, 200))
+	if detail.Count != 2 || len(detail.Points) != 2 || detail.Points[0].Stream != "device-1" || detail.Points[1].Stream != "device-1" {
+		t.Fatal("detail must count and return only the selected stream")
+	}
+	other := decode[routeResult](t, request(t, handler, "GET", path+"&stream=device-1", bob, "", nil, 200))
+	if other.Count != 0 || len(other.Points) != 0 {
+		t.Fatal("selected stream bypassed account filtering")
+	}
+}
+
 func TestImportPreviewAndRepeat(t *testing.T) {
 	a, alice, bob := testApp(t)
 	handler := a.routes()

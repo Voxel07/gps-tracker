@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 29.11.2026
+
+### Fixed
+
+- **Editing the selected route** opens the track selected with **Show only** and keeps it selected after editing.
+- **Map point clicks after import** work once the preview closes, so you can select and edit route points.
+
 ## [0.0.8] - 29.11.2026
 
 ### Changed

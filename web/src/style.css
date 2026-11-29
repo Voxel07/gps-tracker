@@ -548,6 +548,8 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
 }
 .map-legend li { display: flex; align-items: center; gap: 0.4rem; overflow-wrap: anywhere; }
 .map-legend li + li { margin-top: 0.2rem; }
+.map-legend li.inactive { color: var(--muted); }
+.map-legend li.inactive .device-swatch { opacity: 0.45; }
 .map-dot.estimate, .map-dot.waypoint { background: #ffc895; border-color: #23272c; box-shadow: 0 0 0 4px rgb(255 133 62 / 30%); }
 .map-dot.selected { background: #f37832; border: 3px solid white; box-shadow: 0 0 0 6px rgb(255 133 62 / 38%); }
 .map-dot.photo {

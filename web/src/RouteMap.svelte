@@ -85,8 +85,9 @@
   }
 
   const activeLayerOption = $derived(mapLayers.find((l) => l.id === mapLayer) ?? mapLayers[0]);
-  const visibleDevices = $derived([...new Map(Object.values(route.devices ?? {}).map((device) => [device.id, device])).values()]
+  const legendDevices = $derived([...new Map(Object.values(route.devices ?? {}).map((device) => [device.id, device])).values()]
     .sort((a, b) => a.name.localeCompare(b.name)));
+  const shownDeviceIds = $derived(new Set(route.streams.map(({ stream }) => route.devices[stream]?.id)));
 
   function dot(kind: string, size: number, color?: string) {
     if (!color) return L.divIcon({ className: 'map-dot ' + kind, iconSize: [size, size] });
@@ -114,7 +115,9 @@
     L.control.zoom({ position: 'topright' }).addTo(instance);
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(instance);
     routeLayer = L.layerGroup().addTo(instance);
-    instance.createPane('import-preview').style.zIndex = '450';
+    const previewPane = instance.createPane('import-preview');
+    previewPane.style.zIndex = '450';
+    previewPane.style.pointerEvents = 'none';
     previewLayer = L.layerGroup().addTo(instance);
     photoLayer = L.layerGroup().addTo(instance);
     editBaseLayer = L.layerGroup().addTo(instance);
@@ -420,13 +423,15 @@
 <div class="map-wrapper" class:fullscreen data-layer={mapLayer} bind:this={wrapper}>
   <div class="leaflet-host" class:placing={editing && adding && edge !== null} bind:this={node} aria-label="GPS route map"></div>
 
-  {#if preview?.length || visibleDevices.length}
+  {#if preview?.length || legendDevices.length}
     <ul class="map-legend" aria-label="Track colors">
       {#if preview?.length}
         <li><span class="device-swatch" style:background={importPreviewColor} aria-hidden="true"></span>Import preview</li>
       {/if}
-      {#each visibleDevices as device (device.id)}
-        <li><span class="device-swatch" style:background={device.color} aria-hidden="true"></span>{device.name}</li>
+      {#each legendDevices as device (device.id)}
+        <li class:inactive={!shownDeviceIds.has(device.id)}>
+          <span class="device-swatch" style:background={device.color} aria-hidden="true"></span>{device.name}
+        </li>
       {/each}
     </ul>
   {/if}

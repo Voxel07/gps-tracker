@@ -254,6 +254,12 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 		return
 	}
 	detail := r.URL.Query().Get("detail") == "1"
+	filter := rangeFilter
+	args := []any{user.ID, start, end, start, end}
+	if stream := r.URL.Query().Get("stream"); stream != "" {
+		filter += " AND stream = ?"
+		args = append(args, stream)
+	}
 	ctx := r.Context()
 	tx, err := a.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -262,7 +268,7 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	}
 	defer tx.Rollback()
 	var count int64
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM points WHERE "+rangeFilter, user.ID, start, end, start, end).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM points WHERE "+filter, args...).Scan(&count); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -272,7 +278,7 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 		return
 	}
 	stride := max(int64(1), (count+limit-1)/limit)
-	rows, err := tx.QueryContext(ctx, "SELECT "+pointFields+" FROM points WHERE "+rangeFilter+" ORDER BY stream, COALESCE(edited_time, recorded_at), id", user.ID, start, end, start, end)
+	rows, err := tx.QueryContext(ctx, "SELECT "+pointFields+" FROM points WHERE "+filter+" ORDER BY stream, COALESCE(edited_time, recorded_at), id", args...)
 	if err != nil {
 		serverError(w, err)
 		return
