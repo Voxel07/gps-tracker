@@ -3,7 +3,15 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+const version = changelog.match(/^## \[(\d[^\]]*)\]/m)?.[1];
+const hasUnreleasedChanges = changelog.split(/^## /m).some((section) =>
+  section.startsWith('[Unreleased]') && /^- /m.test(section),
+);
+const versionLabel = version ? `v${version}${hasUnreleasedChanges ? ' · Unreleased' : ''}` : 'Development';
+
 export default defineConfig({
+  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(versionLabel) },
   plugins: [
     svelte(),
     {

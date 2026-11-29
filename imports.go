@@ -14,15 +14,25 @@ import (
 	"time"
 )
 
-const maxImportPoints = 500000
+const (
+	maxImportPoints  = 500000
+	maxPreviewPoints = 4000
+)
+
+type previewPoint struct {
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	BreakBefore bool    `json:"breakBefore,omitempty"`
+}
 
 type importSummary struct {
-	Valid      int    `json:"valid"`
-	Invalid    int    `json:"invalid"`
-	Duplicates int    `json:"duplicates"`
-	Added      int    `json:"added"`
-	From       *int64 `json:"from"`
-	To         *int64 `json:"to"`
+	Valid      int            `json:"valid"`
+	Invalid    int            `json:"invalid"`
+	Duplicates int            `json:"duplicates"`
+	Added      int            `json:"added"`
+	From       *int64         `json:"from"`
+	To         *int64         `json:"to"`
+	Preview    []previewPoint `json:"preview,omitempty"`
 }
 
 type importProgress struct {
@@ -63,6 +73,26 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 	if format != "gpx" && format != "csv" {
 		problem(w, http.StatusBadRequest, "Choose a GPX or CSV file")
 		return
+	}
+	ctx := r.Context()
+	var deviceID int64
+	if rawID := r.URL.Query().Get("deviceId"); rawID != "" {
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || id <= 0 {
+			problem(w, http.StatusBadRequest, "Invalid tracking device ID")
+			return
+		}
+		var exists bool
+		err = a.reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tracking_devices WHERE user_id = ? AND id = ?)", user.ID, id).Scan(&exists)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if !exists {
+			problem(w, http.StatusNotFound, "Tracking device not found")
+			return
+		}
+		deviceID = id
 	}
 	release, ok := a.acquireImport()
 	if !ok {
@@ -153,7 +183,6 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 			summary.To = &end
 		}
 	}
-	ctx := r.Context()
 	if preview {
 		emit(importProgress{
 			Type: "progress", Stage: "checking", Percent: 0,
@@ -212,6 +241,7 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 				}, false)
 			}
 		}
+		summary.Preview = previewGeometry(points)
 		if stream {
 			emit(importProgress{
 				Type: "progress", Stage: "checking", Percent: 100,
@@ -251,10 +281,12 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 	defer statement.Close()
 	prefix := "import-" + newToken() + "-"
 	breakPending := false
+	streamAssigned := false
 	var lastStream string
 	for i, point := range points {
 		if point.Stream != lastStream {
 			breakPending = false
+			streamAssigned = false
 		}
 		lastStream = point.Stream
 		breakPending = breakPending || point.BreakBefore
@@ -270,6 +302,17 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 		if count, _ := res.RowsAffected(); count == 0 {
 			summary.Duplicates++
 		} else {
+			if deviceID != 0 && !streamAssigned {
+				if err := assignDeviceStream(ctx, tx, user.ID, prefix+point.Stream, deviceID); err != nil {
+					if stream {
+						fail(http.StatusInternalServerError, "The request could not be completed")
+					} else {
+						serverError(w, err)
+					}
+					return
+				}
+				streamAssigned = true
+			}
 			summary.Added++
 			breakPending = false
 		}
@@ -299,6 +342,25 @@ func (a *app) importTrack(w http.ResponseWriter, r *http.Request, user account) 
 		return
 	}
 	jsonResponse(w, http.StatusOK, summary)
+}
+
+func previewGeometry(points []fix) []previewPoint {
+	// Keep breaks across skipped fixes when sampling the file.
+	for i := 1; i < len(points); i++ {
+		previous, point := points[i-1], &points[i]
+		if previous.Stream == point.Stream {
+			point.BreakBefore = isGap(previous, *point) || previous.Lon-point.Lon > 180 || point.Lon-previous.Lon > 180
+		}
+	}
+	points = trimOverview(points, maxPreviewPoints)
+	preview := make([]previewPoint, len(points))
+	for i, point := range points {
+		preview[i] = previewPoint{
+			Lat: point.Lat, Lon: point.Lon,
+			BreakBefore: i > 0 && (point.BreakBefore || points[i-1].Stream != point.Stream),
+		}
+	}
+	return preview
 }
 
 func parseGPX(body io.Reader, onProgress func(valid, invalid int)) ([]fix, int, error) {

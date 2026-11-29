@@ -86,9 +86,9 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("index edited_time: %w", err)
 	}
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err == nil && version < 2 {
-		_, _ = db.Exec("PRAGMA user_version = 2")
+	if err := migrateTrackingDevices(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate tracking devices: %w", err)
 	}
 	return db, nil
 }

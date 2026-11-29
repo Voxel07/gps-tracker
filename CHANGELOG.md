@@ -5,6 +5,16 @@ All notable changes to GPS Tracker are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.0.7] - 2026-11-29
+
+### Added
+
+- **Import preview on the map** shows GPX and GPSLogger CSV tracks in magenta before saving, with counts for new, duplicate, and invalid points.
+- **Reusable tracking devices** let you assign imports to a saved device or create one during import. Each device has a distinct default map color that you can edit in Import or Settings. The color applies to imported tracks and live GPSLogger uploads.
+- **Version in Profile** displays the latest release version and indicates when the build includes unreleased changes.
+
 ## [0.0.6] - 2026-11-23
 
 ### Fixed

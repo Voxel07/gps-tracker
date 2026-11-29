@@ -90,6 +90,7 @@ type routeResult struct {
 	Distance float64
 	Points   []fix
 	Latest   *fix
+	Devices  map[string]trackingDevice
 }
 
 func TestAccountIsolationAndRouteEditing(t *testing.T) {
@@ -161,6 +162,9 @@ func TestImportPreviewAndRepeat(t *testing.T) {
 		return decode[importSummary](t, out)
 	}
 	initial := importFile(alice, true)
+	if len(initial.Preview) != 2 || initial.Preview[0].BreakBefore || !initial.Preview[1].BreakBefore {
+		t.Fatalf("preview lost the GPX segment boundary: %+v", initial.Preview)
+	}
 	committed := importFile(alice, false)
 	repeated := importFile(alice, false)
 	if initial.Added != 2 || committed.Added != 2 || repeated.Duplicates != 2 || committed.Invalid != 1 || importFile(bob, false).Added != 2 {
@@ -631,6 +635,9 @@ func TestRecentUploadsPointTimeEditAndStreamImport(t *testing.T) {
 		}
 		if last.Type != "done" || last.Summary == nil || last.Summary.Added != 2 {
 			t.Fatalf("unexpected final stream event for %s: %+v", path, last)
+		}
+		if strings.Contains(path, "preview=1") != (len(last.Summary.Preview) == 2) {
+			t.Fatalf("unexpected preview geometry for %s: %+v", path, last.Summary.Preview)
 		}
 	}
 }

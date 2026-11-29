@@ -1,8 +1,16 @@
 <script lang="ts">
-  import { formatBytes, message, uploadImportWithProgress, when } from './model';
-  import type { ImportProgressState, ImportSummary } from './model';
+  import { onMount } from 'svelte';
+  import DeviceForm from './DeviceForm.svelte';
+  import Icon from './Icon.svelte';
+  import { api, formatBytes, message, uploadImportWithProgress, when } from './model';
+  import type { ImportProgressState, ImportSummary, PreviewPoint, TrackingDevice } from './model';
 
-  let { onImported }: { onImported: (summary: ImportSummary) => void } = $props();
+  let { onImported, onPreview, onDeviceChanged, onClose }: {
+    onImported: (summary: ImportSummary) => void;
+    onPreview: (points: PreviewPoint[] | null) => void;
+    onDeviceChanged: () => void;
+    onClose: () => void;
+  } = $props();
 
   let file = $state<File>();
   let summary = $state<ImportSummary>();
@@ -10,9 +18,33 @@
   let activeMode = $state<'test' | 'import' | null>(null);
   let progress = $state<ImportProgressState | null>(null);
   let error = $state('');
+  let devices = $state<TrackingDevice[]>([]);
+  let deviceId = $state<number | null>(null);
+  const selectedDevice = $derived(devices.find((device) => device.id === deviceId));
+  let deviceForm = $state<'create' | 'edit' | null>(null);
+  let devicesLoading = $state(true);
+  let devicesError = $state('');
+  const controller = new AbortController();
+
+  onMount(() => {
+    void loadDevices();
+    return () => controller.abort();
+  });
+
+  async function loadDevices() {
+    devicesLoading = true;
+    devicesError = '';
+    try {
+      devices = await api<TrackingDevice[]>('/api/devices', { signal: controller.signal });
+    } catch (err) {
+      if (!controller.signal.aborted) devicesError = message(err);
+    } finally {
+      devicesLoading = false;
+    }
+  }
 
   function stageLabel(mode: 'test' | 'import' | null, state: ImportProgressState | null): string {
-    if (!state) return mode === 'import' ? 'Preparing import…' : 'Preparing test…';
+    if (!state) return mode === 'import' ? 'Preparing import…' : 'Preparing preview…';
     switch (state.stage) {
       case 'uploading':
         return 'Uploading file to server';
@@ -48,7 +80,7 @@
   }
 
   async function run(preview: boolean) {
-    if (!file) return;
+    if (!file || busy || deviceForm || (!preview && (!summary || summary.added === 0))) return;
     const format = file.name.split('.').at(-1)?.toLowerCase();
     if (format !== 'gpx' && format !== 'csv') {
       error = 'Choose a GPX or GPSLogger CSV file.';
@@ -57,6 +89,10 @@
     busy = true;
     activeMode = preview ? 'test' : 'import';
     error = '';
+    if (preview) {
+      summary = undefined;
+      onPreview(null);
+    }
     progress = {
       stage: 'uploading',
       percent: 0,
@@ -70,15 +106,21 @@
       duplicates: 0,
     };
     try {
-      const result = await uploadImportWithProgress(file, format, preview, (next) => {
+      const result = await uploadImportWithProgress(file, format, { preview, deviceId, signal: controller.signal }, (next) => {
         progress = next;
       });
+      if (controller.signal.aborted) return;
       summary = result;
-      if (!preview) {
+      if (preview) {
+        onPreview(result.preview?.length ? result.preview : null);
+      } else {
         onImported(result);
       }
     } catch (err) {
-      error = message(err);
+      if (!controller.signal.aborted) {
+        error = message(err);
+        progress = null;
+      }
     } finally {
       busy = false;
     }
@@ -86,7 +128,56 @@
 </script>
 
 <div class="import-block">
+  <div class="card-head import-heading">
+    <h1>Import GPS data</h1>
+    <button
+      type="button"
+      class="square"
+      aria-label="Close import"
+      disabled={busy && activeMode === 'import'}
+      onclick={onClose}
+    ><Icon name="close" /></button>
+  </div>
   {#if error}<p class="feedback error" role="alert">{error}</p>{/if}
+
+  <div class="import-device">
+    <label>
+      Tracking device
+      <select bind:value={deviceId} disabled={busy || devicesLoading || deviceForm !== null}>
+        <option value={null}>Unassigned</option>
+        {#each devices as device (device.id)}
+          <option value={device.id}>{device.name}</option>
+        {/each}
+      </select>
+    </label>
+    {#if devicesError}
+      <p class="feedback error" role="alert">{devicesError}</p>
+      <button type="button" onclick={loadDevices}>Reload devices</button>
+    {:else if !deviceForm}
+      <div class="inline-form">
+        <button type="button" disabled={busy || devicesLoading} onclick={() => deviceForm = 'create'}>New device</button>
+        {#if selectedDevice}
+          <button type="button" disabled={busy} onclick={() => deviceForm = 'edit'}>
+            <span class="device-swatch" style:background={selectedDevice.color} aria-hidden="true"></span>
+            Edit device
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if deviceForm}
+      <DeviceForm
+        device={deviceForm === 'edit' ? selectedDevice ?? null : null}
+        onCancel={() => deviceForm = null}
+        onSaved={(saved) => {
+          devices = [...devices.filter((device) => device.id !== saved.id), saved]
+            .sort((a, b) => a.name.localeCompare(b.name));
+          deviceId = saved.id;
+          deviceForm = null;
+          onDeviceChanged();
+        }}
+      />
+    {/if}
+  </div>
 
   <form onsubmit={(event) => { event.preventDefault(); void run(!summary); }}>
     <label class="file-field">
@@ -103,6 +194,7 @@
           progress = null;
           activeMode = null;
           error = '';
+          onPreview(null);
         }}
       >
       {#if file}
@@ -110,18 +202,18 @@
       {/if}
     </label>
 
-    {#if progress && (busy || activeMode !== null)}
+    {#if progress && busy}
       <div class="progress-card" role="status" aria-live="polite">
         <div class="progress-header">
           <div>
-            <strong>{activeMode === 'import' ? 'Importing track' : 'Testing track file'}</strong>
-            <small>{busy ? stageLabel(activeMode, progress) : 'Completed'}</small>
+            <strong>{activeMode === 'import' ? 'Importing track' : 'Previewing track file'}</strong>
+            <small>{stageLabel(activeMode, progress)}</small>
           </div>
-          <span class="progress-pct">{busy ? overallPercent(progress) : 100}%</span>
+          <span class="progress-pct">{overallPercent(progress)}%</span>
         </div>
 
         <div class="progress-track" aria-hidden="true">
-          <div class="progress-fill" style:width={(busy ? overallPercent(progress) : 100) + '%'}></div>
+          <div class="progress-fill" style:width={overallPercent(progress) + '%'}></div>
         </div>
 
         <ol class="progress-steps">
@@ -167,15 +259,14 @@
     {/if}
 
     <div class="edit-actions">
-      <button type="button" disabled={busy || !file} onclick={() => void run(true)}>
-        {busy && activeMode === 'test' ? 'Testing…' : 'Test / Preview'}
-      </button>
       <button
         type="submit"
         class="primary"
-        disabled={busy || !file || (summary !== undefined && summary.added === 0)}
+        disabled={busy || !file || deviceForm !== null || summary?.added === 0}
       >
-        {busy && activeMode === 'import' ? 'Importing…' : (summary ? 'Import ' + summary.added.toLocaleString() + ' points' : 'Test file first')}
+        {busy
+          ? (activeMode === 'import' ? 'Importing…' : 'Previewing…')
+          : (summary ? 'Import ' + summary.added.toLocaleString() + ' points' : 'Preview on map')}
       </button>
     </div>
   </form>

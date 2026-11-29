@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import L from 'leaflet';
-  import { mapLayers, when } from './model';
-  import type { Edge, MapLayerId, Photo, Point, Route, Waypoint } from './model';
+  import { importPreviewColor, mapLayers, when } from './model';
+  import type { Edge, MapLayerId, Photo, Point, PreviewPoint, Route, Waypoint } from './model';
 
   type Props = {
     route: Route;
@@ -11,6 +11,7 @@
     fitKey: string;
     mapLayer: MapLayerId;
     routeColors: { route: string; gap: string };
+    preview: PreviewPoint[] | null;
     focusPoint: { lat: number; lon: number; seq: number } | null;
     editing: boolean;
     adding: boolean;
@@ -33,6 +34,7 @@
     fitKey,
     mapLayer,
     routeColors,
+    preview,
     focusPoint,
     editing,
     adding,
@@ -53,6 +55,8 @@
   let map = $state.raw<L.Map>();
   let tileLayer: L.TileLayer | null = null;
   let routeLayer: L.LayerGroup;
+  let previewLayer: L.LayerGroup;
+  let beforePreview: { center: L.LatLng; zoom: number; fitKey: string } | null = null;
   let photoLayer: L.LayerGroup;
   let editBaseLayer: L.LayerGroup;
   let editActiveLayer: L.LayerGroup;
@@ -81,8 +85,16 @@
   }
 
   const activeLayerOption = $derived(mapLayers.find((l) => l.id === mapLayer) ?? mapLayers[0]);
+  const visibleDevices = $derived([...new Map(Object.values(route.devices ?? {}).map((device) => [device.id, device])).values()]
+    .sort((a, b) => a.name.localeCompare(b.name)));
 
-  const dot = (kind: string, size: number) => L.divIcon({ className: 'map-dot ' + kind, iconSize: [size, size] });
+  function dot(kind: string, size: number, color?: string) {
+    if (!color) return L.divIcon({ className: 'map-dot ' + kind, iconSize: [size, size] });
+    const fill = document.createElement('span');
+    fill.className = 'map-dot-fill';
+    fill.style.backgroundColor = color;
+    return L.divIcon({ className: 'map-dot device-colored ' + kind, iconSize: [size, size], html: fill });
+  }
   const loc = (point: { lat: number; lon: number }): L.LatLngTuple => [point.lat, point.lon];
   const normalizeLon = (lon: number) => ((lon + 180) % 360 + 360) % 360 - 180;
 
@@ -102,6 +114,8 @@
     L.control.zoom({ position: 'topright' }).addTo(instance);
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(instance);
     routeLayer = L.layerGroup().addTo(instance);
+    instance.createPane('import-preview').style.zIndex = '450';
+    previewLayer = L.layerGroup().addTo(instance);
     photoLayer = L.layerGroup().addTo(instance);
     editBaseLayer = L.layerGroup().addTo(instance);
     editActiveLayer = L.layerGroup().addTo(instance);
@@ -164,33 +178,81 @@
     if (!map) return;
     routeLayer.clearLayers();
     const points = route.points;
+    const devices = route.devices ?? {};
     const { route: routeColor, gap: gapColor } = routeColors;
     let run: L.LatLngTuple[] = [];
+    function drawRun(stream: string) {
+      const device = devices[stream];
+      line(run, device?.color ?? routeColor);
+      if (run.length === 1 && device) {
+        L.circleMarker(run[0], { radius: 4, color: '#fff', weight: 1.5, fillColor: device.color, fillOpacity: 1, interactive: false })
+          .addTo(routeLayer);
+      }
+    }
     for (let i = 0; i < points.length; i++) {
       const point = points[i];
       const previous = points[i - 1];
       const pointPos = resolvedCoords(point);
       const prevPos = previous ? resolvedCoords(previous) : null;
       if (previous && prevPos && (previous.stream !== point.stream || point.breakBefore || Math.abs(pointPos.lon - prevPos.lon) > 180)) {
-        line(run, routeColor);
+        drawRun(previous.stream);
         run = [];
         if (point.breakBefore && previous.stream === point.stream && Math.abs(pointPos.lon - prevPos.lon) <= 180) {
-          line([loc(prevPos), loc(pointPos)], gapColor, true);
+          line([loc(prevPos), loc(pointPos)], devices[point.stream]?.color ?? gapColor, true);
         }
       }
       run.push(loc(pointPos));
     }
-    line(run, routeColor);
+    if (points.length) drawRun(points[points.length - 1].stream);
     if (route.latest && !editing) {
+      const device = devices[route.latest.stream];
       const label = document.createElement('span');
-      label.textContent = (route.latest.estimated ? 'Estimated point · ' : 'Latest point · ') + when(route.latest.time);
-      L.marker(loc(route.latest), { icon: dot('latest', 20), title: label.textContent, zIndexOffset: 300 })
+      label.textContent = (route.latest.estimated ? 'Estimated point · ' : 'Latest point · ') + when(route.latest.time)
+        + (device ? ' · ' + device.name : '');
+      L.marker(loc(route.latest), { icon: dot('latest', 20, device?.color), title: label.textContent, zIndexOffset: 300 })
         .bindPopup(label).addTo(routeLayer);
     }
-    if (points.length > 0 && fitted !== fitKey) {
+    if (!preview && points.length > 0 && fitted !== fitKey) {
       fitted = fitKey;
       map.fitBounds(L.latLngBounds(points.map(loc)), { padding: [46, 46], maxZoom: 15, animate: false });
     }
+  });
+
+  $effect(() => {
+    if (!map) return;
+    previewLayer.clearLayers();
+    const range = untrack(() => fitKey);
+    if (!preview?.length) {
+      if (beforePreview?.fitKey === range) map.setView(beforePreview.center, beforePreview.zoom, { animate: false });
+      beforePreview = null;
+      return;
+    }
+    beforePreview ??= { center: map.getCenter(), zoom: map.getZoom(), fitKey: range };
+    const segments: L.LatLngTuple[][] = [];
+    let segment: L.LatLngTuple[] = [];
+    for (const [index, point] of preview.entries()) {
+      if (index === 0 || point.breakBefore || Math.abs(point.lon - preview[index - 1].lon) > 180) {
+        segment = [];
+        segments.push(segment);
+      }
+      segment.push(loc(point));
+    }
+    const options = { pane: 'import-preview', interactive: false, dashArray: '9 5' };
+    const lines = segments.filter((points) => points.length > 1);
+    if (lines.length) {
+      L.polyline(lines, { ...options, color: '#fff', weight: 7 }).addTo(previewLayer);
+      L.polyline(lines, { ...options, color: importPreviewColor, weight: 4 }).addTo(previewLayer);
+    }
+    for (const points of segments) {
+      if (points.length === 1) {
+        L.circleMarker(points[0], {
+          pane: options.pane, interactive: false, radius: 5,
+          color: '#fff', weight: 2, fillColor: importPreviewColor, fillOpacity: 1,
+        }).addTo(previewLayer);
+      }
+    }
+    map.invalidateSize({ pan: false });
+    map.fitBounds(L.latLngBounds(preview.map(loc)), { padding: [30, 30], maxZoom: 15, animate: false });
   });
 
   $effect(() => {
@@ -355,6 +417,17 @@
 
 <div class="map-wrapper" class:fullscreen data-layer={mapLayer} bind:this={wrapper}>
   <div class="leaflet-host" class:placing={editing && adding && edge !== null} bind:this={node} aria-label="GPS route map"></div>
+
+  {#if preview?.length || visibleDevices.length}
+    <ul class="map-legend" aria-label="Track colors">
+      {#if preview?.length}
+        <li><span class="device-swatch" style:background={importPreviewColor} aria-hidden="true"></span>Import preview</li>
+      {/if}
+      {#each visibleDevices as device (device.id)}
+        <li><span class="device-swatch" style:background={device.color} aria-hidden="true"></span>{device.name}</li>
+      {/each}
+    </ul>
+  {/if}
 
   <button
     type="button"

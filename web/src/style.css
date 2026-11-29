@@ -53,7 +53,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 
 button, .sign-in {
   display: inline-flex;
@@ -83,7 +83,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .danger { color: var(--danger); border-color: var(--danger-border); }
 .danger:hover:not(:disabled) { background: var(--danger-bg); }
 
-input {
+input, select {
   min-width: 0;
   min-height: 42px;
   padding: 0.5rem 0.7rem;
@@ -176,7 +176,7 @@ code {
 .icon { display: inline-block; vertical-align: middle; flex: none; }
 .brand b { font-weight: 450; }
 button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
-:where(button, a, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:where(button, a, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .workspace {
   display: grid;
@@ -519,6 +519,28 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
   box-shadow: 0 1px 5px rgba(1, 4, 9, 0.65);
 }
 .map-dot.latest { box-shadow: 0 0 0 5px rgb(255 133 62 / 32%), 0 2px 8px #01040980; border: 3px solid #fff3e8; background: #f37832; }
+.map-dot.latest.device-colored { box-shadow: 0 2px 8px #01040980; background: transparent; }
+.map-dot-fill { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.map-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 29px;
+  z-index: 640;
+  max-width: min(16rem, 60%);
+  max-height: min(8rem, 30%);
+  overflow: auto;
+  margin: 0;
+  padding: 0.35rem 0.55rem;
+  list-style: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 3px 12px #01040928;
+  font-size: 0.8rem;
+}
+.map-legend li { display: flex; align-items: center; gap: 0.4rem; overflow-wrap: anywhere; }
+.map-legend li + li { margin-top: 0.2rem; }
 .map-dot.estimate, .map-dot.waypoint { background: #ffc895; border-color: #23272c; box-shadow: 0 0 0 4px rgb(255 133 62 / 30%); }
 .map-dot.selected { background: #f37832; border: 3px solid white; box-shadow: 0 0 0 6px rgb(255 133 62 / 38%); }
 .map-dot.photo {
@@ -713,7 +735,19 @@ input::file-selector-button {
 
 /* Import & Progress view */
 .import-block { display: flex; flex-direction: column; gap: 0.85rem; }
-.import-block form { display: flex; flex-direction: column; gap: 0.85rem; }
+.import-block > form, .import-device { display: flex; flex-direction: column; gap: 0.85rem; }
+.import-heading { align-items: center; }
+.import-device > label, .device-form > label { display: grid; gap: 0.35rem; }
+.device-form .device-color-field { display: flex; align-items: center; gap: 0.65rem; }
+.device-color-field input { width: 3.5rem; padding: 0.3rem; }
+.device-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 1px solid var(--input-border);
+  border-radius: 50%;
+}
 .file-field {
   padding: 1rem;
   border: 1px dashed var(--input-border);

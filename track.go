@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -107,7 +109,7 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	res, err := tx.ExecContext(ctx, insertFix, owner, "device-"+strconv.FormatInt(device, 10), ts, *input.Lat, *input.Lon, false, false)
+	res, err := tx.ExecContext(ctx, insertFix, owner, loggerStream(device), ts, *input.Lat, *input.Lon, false, false)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -141,9 +143,11 @@ type recentUpload struct {
 func (a *app) recentUploads(w http.ResponseWriter, r *http.Request, user account) {
 	ctx := r.Context()
 	rows, err := a.reader().QueryContext(ctx, `
-		SELECT h.id, COALESCE(d.name, 'Device'), h.lat, h.lon, h.recorded_at, h.received_at, h.duplicate
+		SELECT h.id, COALESCE(d.name, k.name, 'Device'), h.lat, h.lon, h.recorded_at, h.received_at, h.duplicate
 		FROM upload_history h
-		LEFT JOIN device_keys d ON d.id = h.device_id
+		LEFT JOIN device_keys k ON k.id = h.device_id AND k.user_id = h.user_id
+		LEFT JOIN tracking_device_streams s ON s.user_id = h.user_id AND s.stream = 'device-' || k.id
+		LEFT JOIN tracking_devices d ON d.user_id = s.user_id AND d.id = s.device_id
 		WHERE h.user_id = ?
 		ORDER BY h.id DESC
 		LIMIT 10`, user.ID)
@@ -170,10 +174,12 @@ func (a *app) recentUploads(w http.ResponseWriter, r *http.Request, user account
 
 	if len(items) == 0 {
 		fallback, err := a.reader().QueryContext(ctx, `
-			SELECT p.id, COALESCE(d.name, 'Device'), COALESCE(p.edited_lat, p.lat), COALESCE(p.edited_lon, p.lon),
+			SELECT p.id, COALESCE(d.name, k.name, 'Device'), COALESCE(p.edited_lat, p.lat), COALESCE(p.edited_lon, p.lon),
 				COALESCE(p.edited_time, p.recorded_at)
 			FROM points p
-			LEFT JOIN device_keys d ON p.stream = 'device-' || d.id AND d.user_id = p.user_id
+			LEFT JOIN device_keys k ON p.stream = 'device-' || k.id AND k.user_id = p.user_id
+			LEFT JOIN tracking_device_streams s ON s.user_id = p.user_id AND s.stream = p.stream
+			LEFT JOIN tracking_devices d ON d.user_id = s.user_id AND d.id = s.device_id
 			WHERE p.user_id = ? AND p.stream LIKE 'device-%'
 			ORDER BY p.id DESC
 			LIMIT 10`, user.ID)
@@ -313,11 +319,52 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 		appendPoint(last)
 	}
 	points = trimOverview(points, limit)
+	rows.Close()
+	devices, err := routeDevices(ctx, tx, user.ID, points, latest)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		serverError(w, err)
 		return
 	}
-	jsonResponse(w, http.StatusOK, map[string]any{"points": points, "latest": latest, "count": count, "distance": math.Round(distance)})
+	jsonResponse(w, http.StatusOK, map[string]any{"points": points, "latest": latest, "count": count, "distance": math.Round(distance), "devices": devices})
+}
+
+func routeDevices(ctx context.Context, tx *sql.Tx, userID int64, points []fix, latest *fix) (map[string]trackingDevice, error) {
+	devices := make(map[string]trackingDevice)
+	if latest == nil {
+		return devices, nil
+	}
+	streams := []string{latest.Stream}
+	for index, point := range points {
+		if index == 0 || points[index-1].Stream != point.Stream {
+			streams = append(streams, point.Stream)
+		}
+	}
+	names, err := json.Marshal(streams)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT s.stream, d.id, d.name, d.color
+		FROM tracking_device_streams s
+		JOIN tracking_devices d ON d.user_id = s.user_id AND d.id = s.device_id
+		WHERE s.user_id = ? AND s.stream IN (SELECT value FROM json_each(?))`, userID, string(names))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var stream string
+		var device trackingDevice
+		if err := rows.Scan(&stream, &device.ID, &device.Name, &device.Color); err != nil {
+			return nil, err
+		}
+		devices[stream] = device
+	}
+	return devices, rows.Err()
 }
 
 // Carry breaks forward when decimation removes the original segment boundary.

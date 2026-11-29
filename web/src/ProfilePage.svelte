@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
-  import Import from './Import.svelte';
+  import DeviceForm from './DeviceForm.svelte';
   import { api, calendarRange, downloadGPX, formatCoords, json, localDay, message, when, whenShort } from './model';
-  import type { Immich, ImportSummary, Key, Range, RecentUpload } from './model';
+  import type { Immich, Key, Range, RecentUpload, TrackingDevice } from './model';
 
   let {
     user,
@@ -13,7 +13,8 @@
     recentLoading,
     onClose,
     onImmich,
-    onImported,
+    onOpenImport,
+    onDeviceChanged,
     onRefreshRecent,
     onJumpToUpload,
     onLogout,
@@ -25,7 +26,8 @@
     recentLoading: boolean;
     onClose: () => void;
     onImmich: (value: Immich) => void;
-    onImported: (summary: ImportSummary) => void;
+    onOpenImport: () => void;
+    onDeviceChanged: () => void;
     onRefreshRecent: () => void;
     onJumpToUpload: (item: RecentUpload) => void;
     onLogout: () => void;
@@ -34,6 +36,9 @@
   const KEY_MASK = '********************';
 
   let keys = $state<Key[]>([]);
+  let devices = $state<TrackingDevice[]>([]);
+  let devicesLoading = $state(true);
+  let editingDevice = $state<number | null>(null);
   let name = $state('');
   let secret = $state<{ key: string; url: string } | null>(null);
   let photoKey = $state('');
@@ -102,6 +107,7 @@
   onMount(() => {
     setExportDates(selectedRange);
     void loadKeys();
+    void loadDevices();
     onRefreshRecent();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -115,6 +121,17 @@
       keys = await api<Key[]>('/api/keys');
     } catch (err) {
       error = message(err);
+    }
+  }
+
+  async function loadDevices() {
+    devicesLoading = true;
+    try {
+      devices = await api<TrackingDevice[]>('/api/devices');
+    } catch (err) {
+      error = message(err);
+    } finally {
+      devicesLoading = false;
     }
   }
 
@@ -181,10 +198,10 @@
         <div class="card-head">
           <div>
             <h3><Icon name="upload" />Import GPS data</h3>
-            <p class="muted">Test or import GPX tracks and GPSLogger CSV exports with live progress.</p>
+            <p class="muted">Preview GPX tracks and GPSLogger CSV exports on the map.</p>
           </div>
         </div>
-        <Import {onImported} />
+        <div><button type="button" class="primary" onclick={onOpenImport}>Open import</button></div>
       </section>
 
       <section class="profile-card">
@@ -231,7 +248,7 @@
             void action(async () => {
               secret = await api('/api/keys', json('POST', { name }));
               name = '';
-              await loadKeys();
+              await Promise.all([loadKeys(), loadDevices()]);
             });
           }}
         >
@@ -285,6 +302,44 @@
             </div>
           {/each}
         </div>
+      </section>
+
+      <section class="profile-card">
+        <div class="card-head">
+          <div>
+            <h3><Icon name="device" />Tracking devices</h3>
+            <p class="muted">Set the names and map colors for live uploads and imported tracks.</p>
+          </div>
+        </div>
+        {#if devicesLoading}
+          <p class="muted" role="status">Loading devices…</p>
+        {:else if devices.length === 0}
+          <p class="muted">Add a device from Import or generate a GPSLogger key.</p>
+        {/if}
+        {#each devices as device (device.id)}
+          <div class="setting-row">
+            <div class="key-title">
+              <span class="device-swatch" style:background={device.color} aria-hidden="true"></span>
+              <strong>{device.name}</strong>
+            </div>
+            {#if editingDevice !== device.id}
+              <button type="button" disabled={editingDevice !== null} onclick={() => editingDevice = device.id}>Edit device</button>
+            {/if}
+          </div>
+          {#if editingDevice === device.id}
+            <DeviceForm
+              {device}
+              onCancel={() => editingDevice = null}
+              onSaved={(saved) => {
+                devices = devices.map((entry) => entry.id === saved.id ? saved : entry)
+                  .sort((a, b) => a.name.localeCompare(b.name));
+                editingDevice = null;
+                onDeviceChanged();
+                void loadKeys();
+              }}
+            />
+          {/if}
+        {/each}
       </section>
 
       <section class="profile-card">
@@ -398,5 +453,6 @@
         {/if}
       </section>
     </div>
+    <footer><small class="muted">GPS Tracker {import.meta.env.VITE_APP_VERSION}</small></footer>
   </div>
 </div>

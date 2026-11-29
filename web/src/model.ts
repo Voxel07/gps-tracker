@@ -50,6 +50,8 @@ export function mapRouteColors(layer: MapLayerId, theme: Theme) {
   };
 }
 
+export const importPreviewColor = '#d900a7';
+
 export type Range = { from: number; to: number };
 export type Point = {
   id: number;
@@ -62,11 +64,22 @@ export type Point = {
   estimated: boolean;
   breakBefore: boolean;
 };
-export type Route = { points: Point[]; latest: Point | null; count: number; distance: number };
+export type TrackingDevice = { id: number; name: string; color: string };
+export type Route = {
+  points: Point[];
+  latest: Point | null;
+  count: number;
+  distance: number;
+  devices: Record<string, TrackingDevice>;
+};
 export type Photo = { id: string; time: number; lat: number; lon: number; estimated: boolean };
 export type Key = { id: number; name: string; lastUsed: number | null; revoked: number | null };
 export type Immich = { available: boolean; connected: boolean; url: string };
-export type ImportSummary = { valid: number; invalid: number; duplicates: number; added: number; from: number | null; to: number | null };
+export type PreviewPoint = { lat: number; lon: number; breakBefore?: boolean };
+export type ImportSummary = {
+  valid: number; invalid: number; duplicates: number; added: number; from: number | null; to: number | null;
+  preview?: PreviewPoint[];
+};
 export type Waypoint = { lat: number; lon: number; time: number };
 export type Edge = { left: Point; right: Point };
 export type RecentUpload = {
@@ -97,7 +110,7 @@ export type ImportProgressState = {
   duplicates: number;
 };
 
-export const emptyRoute: Route = { points: [], latest: null, count: 0, distance: 0 };
+export const emptyRoute: Route = { points: [], latest: null, count: 0, distance: 0, devices: {} };
 
 const THEME_KEY = 'gps-tracker-theme';
 const LAYER_KEY = 'gps-tracker-map-layer';
@@ -286,11 +299,14 @@ export async function downloadGPX(range: Range): Promise<string> {
 export async function uploadImportWithProgress(
   file: File,
   format: 'gpx' | 'csv',
-  preview: boolean,
+  options: { preview: boolean; deviceId: number | null; signal: AbortSignal },
   onProgress: (state: ImportProgressState) => void,
   retried = false,
 ): Promise<ImportSummary> {
-  const url = '/api/import?format=' + format + '&preview=' + (preview ? '1' : '0') + '&stream=1';
+  const { preview, deviceId, signal } = options;
+  signal.throwIfAborted();
+  const query = new URLSearchParams({ format, preview: preview ? '1' : '0', stream: '1' });
+  if (deviceId !== null) query.set('deviceId', String(deviceId));
   const result = await new Promise<{ status: number; summary?: ImportSummary; error?: string }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let offset = 0;
@@ -427,14 +443,17 @@ export async function uploadImportWithProgress(
     xhr.addEventListener('abort', () => reject(new Error('Upload cancelled.')));
 
     emit();
-    xhr.open('POST', url);
+    const abort = () => xhr.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    xhr.addEventListener('loadend', () => signal.removeEventListener('abort', abort));
+    xhr.open('POST', '/api/import?' + query);
     xhr.send(file);
   });
 
   if (result.status === 401 && !retried) {
     const refreshed = await refreshSession();
     if (refreshed) {
-      return uploadImportWithProgress(file, format, preview, onProgress, true);
+      return uploadImportWithProgress(file, format, options, onProgress, true);
     }
     throw new Error('Sign in to continue');
   }

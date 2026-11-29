@@ -491,7 +491,12 @@ type deviceKey struct {
 }
 
 func (a *app) listKeys(w http.ResponseWriter, r *http.Request, user account) {
-	rows, err := a.reader().QueryContext(r.Context(), "SELECT id, name, last_used, revoked FROM device_keys WHERE user_id = ? ORDER BY id DESC", user.ID)
+	rows, err := a.reader().QueryContext(r.Context(), `
+		SELECT k.id, COALESCE(d.name, k.name), k.last_used, k.revoked
+		FROM device_keys k
+		LEFT JOIN tracking_device_streams s ON s.user_id = k.user_id AND s.stream = 'device-' || k.id
+		LEFT JOIN tracking_devices d ON d.user_id = s.user_id AND d.id = s.device_id
+		WHERE k.user_id = ? ORDER BY k.id DESC`, user.ID)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -524,8 +529,29 @@ func (a *app) createKey(w http.ResponseWriter, r *http.Request, user account) {
 		return
 	}
 	key := newToken()
-	_, err := a.db.ExecContext(r.Context(), "INSERT INTO device_keys (user_id, name, hash) VALUES (?, ?, ?)", user.ID, input.Name, tokenHash(key))
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	device, err := insertTrackingDevice(ctx, tx, user.ID, input.Name, "")
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var keyID int64
+	err = tx.QueryRowContext(ctx, "INSERT INTO device_keys (user_id, name, hash) VALUES (?, ?, ?) RETURNING id", user.ID, input.Name, tokenHash(key)).Scan(&keyID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := assignDeviceStream(ctx, tx, user.ID, loggerStream(keyID), device.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		serverError(w, err)
 		return
 	}

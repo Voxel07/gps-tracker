@@ -4,6 +4,7 @@
   import brandMark from './tracker.svg';
   import RouteMap from './RouteMap.svelte';
   import ProfilePage from './ProfilePage.svelte';
+  import Import from './Import.svelte';
   import PhotoLightbox from './PhotoLightbox.svelte';
   import {
     adjacent,
@@ -35,6 +36,7 @@
     MapLayerId,
     Photo,
     Point,
+    PreviewPoint,
     Range,
     RecentUpload,
     Route,
@@ -74,6 +76,8 @@
   let recentUploads = $state<RecentUpload[]>([]);
   let recentLoading = $state(false);
   let profileOpen = $state(false);
+  let importOpen = $state(false);
+  let importPreview = $state.raw<PreviewPoint[] | null>(null);
   let focusPoint = $state<{ lat: number; lon: number; seq: number } | null>(null);
   let focusSeq = 0;
 
@@ -85,6 +89,7 @@
   let signinError = $state('');
   let reload = $state(0);
   let displayedRangeKey = $state('');
+  let routeFitRevision = 0;
   let editRange = $state<Range | null>(null);
   let adding = $state(false);
   let edge = $state<Edge | null>(null);
@@ -150,6 +155,7 @@
         immich = null;
         recentUploads = [];
         profileOpen = false;
+        closeImport();
         if (navigator.onLine) redirectToSignIn();
       }
     });
@@ -157,7 +163,8 @@
     const onNetwork = () => {
       offline = !navigator.onLine;
       reload++;
-      if (!offline) void loadSession();
+      if (offline) closeImport();
+      else void loadSession();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && user && !offline && sessionExpiresAt) {
@@ -224,8 +231,10 @@
         immich = immichState;
       }
     } catch (err) {
-      if (err instanceof TypeError) offline = true;
-      else if (!offline) signinError = message(err);
+      if (err instanceof TypeError) {
+        offline = true;
+        closeImport();
+      } else if (!offline) signinError = message(err);
     } finally {
       sessionReady = true;
     }
@@ -256,8 +265,7 @@
       .then((result) => {
         if (!controller.signal.aborted) {
           route = result;
-          // Keep displayedRangeKey independent of `detail` so entering/exiting edit mode never resets zoom
-          displayedRangeKey = query;
+          displayedRangeKey = query + ':' + routeFitRevision;
         }
       })
       .catch((err) => { if (!controller.signal.aborted) routeError = message(err); })
@@ -458,8 +466,18 @@
     }
   }
 
+  function closeImport() {
+    importOpen = false;
+    importPreview = null;
+  }
+
+  function deviceChanged() {
+    reload++;
+    void loadRecentUploads();
+  }
+
   function imported(summary: ImportSummary) {
-    profileOpen = false;
+    closeImport();
     if (summary.from !== null && summary.to !== null) {
       fromDate = localDay(summary.from);
       toDate = localDay(summary.to);
@@ -469,6 +487,7 @@
       view = 'Custom';
     }
     feedback = 'Imported ' + summary.added.toLocaleString() + (summary.added === 1 ? ' point.' : ' points.');
+    routeFitRevision++;
     reload++;
   }
 
@@ -502,7 +521,7 @@
         <button
           type="button"
           class="profile-trigger"
-          disabled={editing}
+          disabled={editing || importOpen}
           onclick={() => profileOpen = true}
           aria-label="Open profile, settings and import"
         >
@@ -531,6 +550,13 @@
           <p class="muted">Redirecting to Authentik…</p>
           <a class="primary sign-in" href="/auth/login">Sign in with Authentik <Icon name="external" size={15} /></a>
         {/if}
+      {:else if importOpen}
+        <Import
+          onImported={imported}
+          onPreview={(points) => importPreview = points}
+          onDeviceChanged={deviceChanged}
+          onClose={closeImport}
+        />
       {:else}
         <h1>Movement history</h1>
         <div class="range-tabs" aria-label="Date range">
@@ -859,6 +885,7 @@
         fitKey={displayedRangeKey}
         {mapLayer}
         {routeColors}
+        preview={importPreview}
         {focusPoint}
         editing={editing && !offline}
         {adding}
@@ -897,7 +924,11 @@
     {recentLoading}
     onClose={() => profileOpen = false}
     onImmich={(value) => immich = value}
-    onImported={imported}
+    onOpenImport={() => {
+      profileOpen = false;
+      importOpen = true;
+    }}
+    onDeviceChanged={deviceChanged}
     onRefreshRecent={() => void loadRecentUploads()}
     onJumpToUpload={jumpToUpload}
     onLogout={() => {
@@ -908,6 +939,7 @@
       immich = null;
       recentUploads = [];
       profileOpen = false;
+      closeImport();
       location.replace('/auth/signed-out');
     }}
   />
