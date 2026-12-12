@@ -7,6 +7,7 @@
   import Import from './Import.svelte';
   import DateTimeField from './DateTimeField.svelte';
   import PhotoLightbox from './PhotoLightbox.svelte';
+  import SharePanel from './SharePanel.svelte';
   import {
     adjacent,
     api,
@@ -87,6 +88,7 @@
   let loading = $state(false);
   let saving = $state(false);
   let feedback = $state('');
+  let feedbackTimer = 0;
   let routeError = $state('');
   let editError = $state('');
   let signinError = $state('');
@@ -101,6 +103,7 @@
   let confirmDelete = $state(false);
   let pendingEdits = $state<Record<number, Waypoint>>({});
   let waypoints = $state<Waypoint[]>([]);
+  let shareTarget = $state<string | null>(null);
 
   const selected = $derived(view === 'Custom' ? custom : calendarRange(view, anchor));
   const range = $derived(editSession?.range ?? selected);
@@ -122,6 +125,10 @@
     };
   });
 
+  // The share panel belongs to the range and route it was opened for.
+  const shareKey = $derived(rangeKey + ':' + (shownStream?.stream ?? ''));
+  const shareOpen = $derived(!editing && shareTarget === shareKey);
+
   const pendingEditIds = $derived(Object.keys(pendingEdits).map(Number));
   const pendingEditCount = $derived(pendingEditIds.length);
   const hasUnsavedWork = $derived(pendingEditCount > 0 || (adding && edge !== null && waypoints.length > 0));
@@ -142,6 +149,13 @@
       next: candidateNext && candidateNext.stream === selectedPoint.stream && selectedPoint.time < candidateNext.time ? candidateNext : null,
     };
   });
+
+  // Success notices fade after a few seconds. Validation messages stay until fixed.
+  function notify(text: string, persist = false) {
+    feedback = text;
+    window.clearTimeout(feedbackTimer);
+    if (text && !persist) feedbackTimer = window.setTimeout(() => feedback = '', 5000);
+  }
 
   function toggleTheme() {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
@@ -333,22 +347,23 @@
   function selectView(next: View) {
     view = next;
     anchor = new Date();
-    feedback = '';
+    notify('');
   }
 
   function applyCustom(event: SubmitEvent) {
     event.preventDefault();
     const next = parseDateRange(fromDate, fromTime, toDate, toTime);
     if (!next) {
-      feedback = 'Enter valid dates and times with the end on or after the start.';
+      notify('Enter valid dates and times with the end on or after the start.', true);
       return;
     }
     custom = next;
-    feedback = '';
+    notify('');
   }
 
   function beginEdit() {
     resetDrafts();
+    notify('');
     editRoute = emptyRoute;
     const target = shownStream ?? route;
     let editRange = selected;
@@ -444,9 +459,9 @@
     }
     saving = true;
     editError = '';
+    let savedPoints = 0;
     try {
       const pointById = new Map(editRoute.points.map((p) => [p.id, p]));
-      let savedPoints = 0;
       for (const id of idsToSave) {
         const original = pointById.get(id);
         const edit = pendingEdits[id];
@@ -458,6 +473,11 @@
           revision: original.revision,
         }));
         savedPoints++;
+        // Drop saved drafts right away so a retry after a later failure does
+        // not resend them with an outdated revision.
+        const remaining = { ...pendingEdits };
+        delete remaining[id];
+        pendingEdits = remaining;
       }
       let addedCount = 0;
       if (hasWaypoints && edge) {
@@ -471,15 +491,22 @@
       resetDrafts();
       if (exitAfter) editSession = null;
       if (savedPoints > 0 && addedCount > 0) {
-        feedback = `Saved ${savedPoints} edited and ${addedCount} added points.`;
+        notify(`Saved ${savedPoints} edited and ${addedCount} added points.`);
       } else if (savedPoints > 0) {
-        feedback = savedPoints === 1 ? 'Point updated.' : `Saved ${savedPoints} edited points.`;
+        notify(savedPoints === 1 ? 'Point updated.' : `Saved ${savedPoints} edited points.`);
       } else if (addedCount > 0) {
-        feedback = addedCount === 1 ? 'Added 1 point.' : `Added ${addedCount} points.`;
+        notify(addedCount === 1 ? 'Added 1 point.' : `Added ${addedCount} points.`);
       }
       reload++;
     } catch (err) {
-      editError = message(err);
+      if (savedPoints > 0) {
+        // Reload so the saved points carry their new revisions.
+        editError = `Saved ${savedPoints} ${savedPoints === 1 ? 'point' : 'points'}, then: ${message(err)}`;
+        selectedPoint = null;
+        reload++;
+      } else {
+        editError = message(err);
+      }
     } finally {
       saving = false;
     }
@@ -491,7 +518,7 @@
     try {
       await request();
       resetDrafts();
-      feedback = notice;
+      notify(notice);
       reload++;
     } catch (err) {
       editError = message(err);
@@ -524,7 +551,7 @@
       };
       view = 'Custom';
     }
-    feedback = 'Imported ' + summary.added.toLocaleString() + (summary.added === 1 ? ' point.' : ' points.');
+    notify('Imported ' + summary.added.toLocaleString() + (summary.added === 1 ? ' point.' : ' points.'));
     routeFitRevision++;
     reload++;
   }
@@ -535,7 +562,7 @@
     resetDrafts();
     view = 'Day';
     anchor = new Date(item.recordedAt);
-    feedback = 'Viewing ' + item.deviceName + ' fix from ' + whenShort(item.recordedAt) + '.';
+    notify('Viewing ' + item.deviceName + ' fix from ' + whenShort(item.recordedAt) + '.');
     focusOn(item.lat, item.lon);
   }
 
@@ -607,6 +634,7 @@
           {#if view !== 'Custom'}
             <button type="button" class="square" aria-label={'Previous ' + view.toLowerCase()} disabled={editing} onclick={() => {
               if (view !== 'Custom') anchor = adjacent(view, anchor, -1);
+              notify('');
             }}><Icon name="left" /></button>
           {/if}
           <div class="period">
@@ -616,6 +644,7 @@
           {#if view !== 'Custom'}
             <button type="button" class="square" aria-label={'Next ' + view.toLowerCase()} disabled={editing || current} onclick={() => {
               if (view !== 'Custom') anchor = adjacent(view, anchor, 1);
+              notify('');
             }}><Icon name="right" /></button>
           {/if}
         </div>
@@ -633,7 +662,12 @@
           </form>
         {/if}
 
-        {#if feedback}<p class="feedback" role="status">{feedback}</p>{/if}
+        {#if feedback}
+          <p class="feedback dismissible" role="status">
+            <span>{feedback}</span>
+            <button type="button" class="mini-remove" aria-label="Dismiss message" onclick={() => notify('')}><Icon name="close" size={14} /></button>
+          </p>
+        {/if}
         {#if routeError}<p class="feedback error" role="alert">{routeError}</p>{/if}
         {#if editError}<p class="feedback error" role="alert">{editError}</p>{/if}
 
@@ -862,7 +896,15 @@
           <section class="panel">
             <div class="section-heading">
               <h2><Icon name="route" />Route summary</h2>
-              <button type="button" disabled={loading || route.count === 0} onclick={beginEdit}><Icon name="edit" size={14} />Edit route</button>
+              <div class="heading-actions">
+                <button
+                  type="button"
+                  aria-expanded={shareOpen}
+                  disabled={loading || (route.count === 0 && selected.to <= Date.now())}
+                  onclick={() => shareTarget = shareOpen ? null : shareKey}
+                ><Icon name="share" size={14} />Share</button>
+                <button type="button" disabled={loading || route.count === 0} onclick={beginEdit}><Icon name="edit" size={14} />Edit route</button>
+              </div>
             </div>
             <div class="summary-body">
               {#if loading}
@@ -901,6 +943,18 @@
               {/if}
             </div>
           </section>
+
+          {#if shareOpen}
+            {#key shareKey}
+              <SharePanel
+                range={selected}
+                stream={shownStream?.stream ?? null}
+                routeLabel={shownStream ? routeName(shownStream.stream) : 'All routes in this period'}
+                defaultTitle={(shownStream && route.devices[shownStream.stream] ? route.devices[shownStream.stream].name + ' · ' : '') + heading(view, selected)}
+                onClose={() => shareTarget = null}
+              />
+            {/key}
+          {/if}
 
           {#if immich?.connected && (photos.length > 0 || photoError)}
             <section class="panel photo-panel">

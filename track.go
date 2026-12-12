@@ -247,41 +247,63 @@ type routeStreamSummary struct {
 	Latest   fix     `json:"latest"`
 }
 
+type routeData struct {
+	Points   []fix                     `json:"points"`
+	Latest   *fix                      `json:"latest"`
+	Count    int64                     `json:"count"`
+	Distance float64                   `json:"distance"`
+	Devices  map[string]trackingDevice `json:"devices"`
+	Streams  []routeStreamSummary      `json:"streams"`
+}
+
+const routePointLimit = 4000
+
+var errRouteTooDetailed = errors.New("too many points for a detailed route")
+
 func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	start, end, ok := timeRange(r)
 	if !ok {
 		problem(w, http.StatusBadRequest, "Choose a valid date range")
 		return
 	}
-	detail := r.URL.Query().Get("detail") == "1"
-	filter := rangeFilter
-	args := []any{user.ID, start, end, start, end}
-	if stream := r.URL.Query().Get("stream"); stream != "" {
-		filter += " AND stream = ?"
-		args = append(args, stream)
+	route, err := a.loadRoute(r.Context(), user.ID, start, end, r.URL.Query().Get("stream"), r.URL.Query().Get("detail") == "1")
+	if errors.Is(err, errRouteTooDetailed) {
+		problem(w, http.StatusUnprocessableEntity, "Choose a shorter time range to edit these points")
+		return
 	}
-	ctx := r.Context()
-	tx, err := a.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		serverError(w, err)
 		return
+	}
+	jsonResponse(w, http.StatusOK, route)
+}
+
+// loadRoute returns the route in a time range, sampled to routePointLimit points
+// unless detail is set. An empty stream selects every stream of the user.
+func (a *app) loadRoute(ctx context.Context, userID, start, end int64, stream string, detail bool) (routeData, error) {
+	filter := rangeFilter
+	args := []any{userID, start, end, start, end}
+	if stream != "" {
+		filter += " AND stream = ?"
+		args = append(args, stream)
+	}
+	tx, err := a.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return routeData{}, err
 	}
 	defer tx.Rollback()
 	var count int64
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM points WHERE "+filter, args...).Scan(&count); err != nil {
-		serverError(w, err)
-		return
+		return routeData{}, err
 	}
-	const limit = 4000
+	const limit = routePointLimit
 	if detail && count > limit {
-		problem(w, http.StatusUnprocessableEntity, "Choose a shorter time range to edit these points")
-		return
+		return routeData{}, errRouteTooDetailed
 	}
 	stride := max(int64(1), (count+limit-1)/limit)
 	rows, err := tx.QueryContext(ctx, "SELECT "+pointFields+" FROM points WHERE "+filter+" ORDER BY stream, COALESCE(edited_time, recorded_at), id", args...)
 	if err != nil {
-		serverError(w, err)
-		return
+		return routeData{}, err
 	}
 	defer rows.Close()
 	points := make([]fix, 0, min(count, limit))
@@ -301,8 +323,7 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	for rows.Next() {
 		point, err := scanFix(rows)
 		if err != nil {
-			serverError(w, err)
-			return
+			return routeData{}, err
 		}
 		if latest == nil || point.Time > latest.Time || point.Time == latest.Time && point.ID > latest.ID {
 			current := point
@@ -334,8 +355,7 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 		index++
 	}
 	if err := rows.Err(); err != nil {
-		serverError(w, err)
-		return
+		return routeData{}, err
 	}
 	if last.ID != 0 {
 		appendPoint(last)
@@ -345,19 +365,17 @@ func (a *app) getRoute(w http.ResponseWriter, r *http.Request, user account) {
 	for index := range streams {
 		streams[index].Distance = math.Round(streams[index].Distance)
 	}
-	devices, err := routeDevices(ctx, tx, user.ID, streams)
+	devices, err := routeDevices(ctx, tx, userID, streams)
 	if err != nil {
-		serverError(w, err)
-		return
+		return routeData{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		serverError(w, err)
-		return
+		return routeData{}, err
 	}
-	jsonResponse(w, http.StatusOK, map[string]any{
-		"points": points, "latest": latest, "count": count, "distance": math.Round(distance),
-		"devices": devices, "streams": streams,
-	})
+	return routeData{
+		Points: points, Latest: latest, Count: count, Distance: math.Round(distance),
+		Devices: devices, Streams: streams,
+	}, nil
 }
 
 func routeDevices(ctx context.Context, tx *sql.Tx, userID int64, summaries []routeStreamSummary) (map[string]trackingDevice, error) {

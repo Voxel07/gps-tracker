@@ -349,10 +349,11 @@ func isNavigation(r *http.Request) bool {
 }
 
 // requireSignIn protects the web app itself. The manifest and icons stay public
-// because browsers fetch them without cookies when installing the app.
+// because browsers fetch them without cookies when installing the app, and the
+// scripts and styles of the public share page are needed to show shared routes.
 func (a *app) requireSignIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/manifest.webmanifest" || strings.HasPrefix(r.URL.Path, "/icons/") {
+		if r.URL.Path == "/manifest.webmanifest" || strings.HasPrefix(r.URL.Path, "/icons/") || shareAssets[r.URL.Path] {
 			next(w, r)
 			return
 		}

@@ -73,6 +73,13 @@ func openDB(path string) (*sql.DB, error) {
 			lat REAL NOT NULL, lon REAL NOT NULL, duplicate INTEGER NOT NULL DEFAULT 0
 		);
 		CREATE INDEX IF NOT EXISTS upload_history_user ON upload_history(user_id, id DESC);
+		CREATE TABLE IF NOT EXISTS shares (
+			id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			token TEXT NOT NULL UNIQUE, title TEXT NOT NULL, range_from INTEGER NOT NULL, range_to INTEGER NOT NULL,
+			stream TEXT, pin TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires_at INTEGER,
+			failed_attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS shares_owner ON shares(user_id, id DESC);
 	`)
 	if err != nil {
 		db.Close()
@@ -85,6 +92,10 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS points_edited_time ON points(user_id, edited_time, id) WHERE edited_time IS NOT NULL`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("index edited_time: %w", err)
+	}
+	if err := migrateSharePINs(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate share PINs: %w", err)
 	}
 	if err := migrateTrackingDevices(db); err != nil {
 		db.Close()
@@ -129,4 +140,41 @@ func openReadDB(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open read-only SQLite: %w", err)
 	}
 	return db, nil
+}
+
+// migrateSharePINs adds PIN columns to share tables created before PINs were
+// required and gives every existing share its own PIN.
+func migrateSharePINs(db *sql.DB) error {
+	for _, column := range [][2]string{
+		{"pin", "TEXT NOT NULL DEFAULT ''"},
+		{"failed_attempts", "INTEGER NOT NULL DEFAULT 0"},
+		{"locked_until", "INTEGER"},
+	} {
+		if err := ensureColumn(db, "shares", column[0], column[1]); err != nil {
+			return err
+		}
+	}
+	rows, err := db.Query("SELECT id FROM shares WHERE pin = ''")
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := db.Exec("UPDATE shares SET pin = ? WHERE id = ?", newSharePIN(), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

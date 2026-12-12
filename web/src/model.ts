@@ -82,6 +82,20 @@ export type ImportSummary = {
   valid: number; invalid: number; duplicates: number; added: number; from: number | null; to: number | null;
   preview?: PreviewPoint[];
 };
+export type Share = {
+  id: number;
+  token: string;
+  url: string;
+  title: string;
+  from: number;
+  to: number;
+  stream: string | null;
+  device: TrackingDevice | null;
+  pin: string;
+  createdAt: number;
+  expiresAt: number | null;
+};
+export type SharedRoute = { title: string; from: number; to: number; expiresAt: number | null; route: Route };
 export type Waypoint = { lat: number; lon: number; time: number };
 export type Edge = { left: Point; right: Point };
 export type RecentUpload = {
@@ -238,6 +252,7 @@ export function parseDateRange(fromDate: string, fromTime: string, toDate: strin
 export const when = (value: number) => formatDate(value) + ' ' + formatTime(value);
 export const whenShort = (value: number) => formatDate(value) + ' ' + formatTime(value, true);
 export const message = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
+export const formatPIN = (pin: string) => pin.slice(0, 4) + ' ' + pin.slice(4);
 export const rangeQuery = (range: Range) => 'from=' + range.from + '&to=' + range.to;
 
 type RefreshResult = { user: { name: string }; expiresAt: number } | null;
@@ -311,7 +326,12 @@ export async function downloadGPX(range: Range): Promise<string> {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? 'Export failed (' + response.status + ').');
   }
-  const blob = await response.blob();
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch {
+    throw new Error('The export was interrupted before it finished. Try again.');
+  }
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
   const startDay = localDay(range.from);

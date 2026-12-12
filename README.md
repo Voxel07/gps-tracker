@@ -19,6 +19,7 @@ Only these paths work without signing in:
 - `/healthz`, for container health checks
 - `/auth/*`, the sign-in, callback and signed-out pages
 - `/manifest.webmanifest` and `/icons/*`, which Chrome fetches without cookies when installing the app
+- `/share/<token>`, `/api/public/shares/<token>` and the scripts and styles of the share page, for routes you share publicly
 
 **Sign out** ends the tracker session and shows a signed-out page. Your Authentik session stays active, so **Sign in again** may not ask for your password. To end it, sign out in Authentik as well.
 
@@ -39,6 +40,12 @@ To use a release image, set `TRACKER_IMAGE` to `ghcr.io/<owner>/<repo>:<version>
 - Open **Import GPS data** from Profile to preview GPX tracks or GPSLogger CSV exports on the map. Choose a tracking device or add one from the import form. Device colors apply to both imported tracks and live uploads and can be changed under **Tracking devices**.
 - CSV headers must identify time, latitude, and longitude. Supported timestamps include ISO 8601 values with a time zone. Imports accept up to 100 MiB and 500,000 points. A repeat import skips fixes already stored for your account.
 - For detailed editing in dense history, use a shorter custom date range. The overview samples long routes while the editor uses the individual recorded fixes.
+
+## Share routes
+
+Select **Share** in the route summary to create a public link to the route of the selected period. Use **Show only** first to share a single route. Each link gets its own random 8-digit PIN. Send the link and the PIN separately, for example in different apps. Viewers enter the PIN to see the route, its distance and point count on a map without signing in. After 5 wrong PINs the link locks for 15 minutes. Photos, other periods and the rest of the app stay private. Choose whether the link expires after 1, 7 or 30 days or never. A shared period that includes today shows new points as they arrive.
+
+Manage your links and look up their PINs under **Profile → Shared links**. Revoking a link stops it from working immediately. If your reverse proxy adds its own sign-in, exempt `/share/*`, `/api/public/*` and `/assets/*`. The tracker itself decides which of these files are public.
 
 ## Connect Immich
 

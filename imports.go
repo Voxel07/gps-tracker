@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -533,6 +534,13 @@ func (a *app) exportGPX(w http.ResponseWriter, r *http.Request, user account) {
 	_, _ = bw.WriteString(`<gpx version="1.1" creator="GPS Tracker" xmlns="http://www.topografix.com/GPX/1/1">` + "\n")
 	_, _ = fmt.Fprintf(bw, "  <metadata><time>%s</time></metadata>\n", time.Now().UTC().Format(time.RFC3339))
 
+	// Headers are already sent, so a read error cannot become an error status.
+	// Abort the connection instead: the download then fails visibly rather than
+	// saving a GPX file that silently ends early.
+	abort := func(err error) {
+		log.Printf("export GPX: %v", err)
+		panic(http.ErrAbortHandler)
+	}
 	var last fix
 	trackOpen := false
 	segOpen := false
@@ -540,7 +548,7 @@ func (a *app) exportGPX(w http.ResponseWriter, r *http.Request, user account) {
 	for rows.Next() {
 		point, err := scanFix(rows)
 		if err != nil {
-			break
+			abort(err)
 		}
 		newStream := !trackOpen || point.Stream != last.Stream
 		newSegment := !newStream && isGap(last, point)
@@ -568,6 +576,9 @@ func (a *app) exportGPX(w http.ResponseWriter, r *http.Request, user account) {
 		_, _ = fmt.Fprintf(bw, "      <trkpt lat=\"%.7f\" lon=\"%.7f\"><time>%s</time></trkpt>\n",
 			point.Lat, point.Lon, time.UnixMilli(point.Time).UTC().Format(time.RFC3339Nano))
 		last = point
+	}
+	if err := rows.Err(); err != nil {
+		abort(err)
 	}
 	if segOpen {
 		_, _ = bw.WriteString("    </trkseg>\n")

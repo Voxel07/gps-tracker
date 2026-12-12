@@ -232,6 +232,11 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/immich", a.signedIn(a.deleteImmich))
 	mux.HandleFunc("GET /api/photos", a.signedIn(a.photos))
 	mux.HandleFunc("GET /api/photos/{id}/thumbnail", a.signedIn(a.thumbnail))
+	mux.HandleFunc("GET /api/shares", a.signedIn(a.listShares))
+	mux.HandleFunc("POST /api/shares", a.signedIn(a.createShare))
+	mux.HandleFunc("DELETE /api/shares/{id}", a.signedIn(a.deleteShare))
+	mux.HandleFunc("GET /api/public/shares/{token}", a.publicShare)
+	mux.HandleFunc("GET /share/{token}", a.sharePage)
 	mux.HandleFunc("GET /", a.requireSignIn(serveWeb))
 	return gzipMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

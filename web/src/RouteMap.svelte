@@ -55,6 +55,9 @@
   let map = $state.raw<L.Map>();
   let tileLayer: L.TileLayer | null = null;
   let routeLayer: L.LayerGroup;
+  let arrowLayer: L.LayerGroup;
+  // Solid track runs, kept so the direction arrows can be redrawn after zooming.
+  let arrowRuns: { points: L.LatLngTuple[]; color: string }[] = [];
   let previewLayer: L.LayerGroup;
   let beforePreview: { center: L.LatLng; zoom: number; fitKey: string } | null = null;
   let photoLayer: L.LayerGroup;
@@ -114,7 +117,14 @@
     const instance = L.map(node, { zoomControl: false, preferCanvas: true, scrollWheelZoom: true }).setView([50.4, 10.3], 5);
     L.control.zoom({ position: 'topright' }).addTo(instance);
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(instance);
+    // Tracks and their arrows sit below the edit markers in the overlay pane.
+    for (const [name, zIndex] of [['route-lines', '390'], ['route-arrows', '395']]) {
+      const pane = instance.createPane(name);
+      pane.style.zIndex = zIndex;
+      pane.style.pointerEvents = 'none';
+    }
     routeLayer = L.layerGroup().addTo(instance);
+    arrowLayer = L.layerGroup().addTo(instance);
     const previewPane = instance.createPane('import-preview');
     previewPane.style.zIndex = '450';
     previewPane.style.pointerEvents = 'none';
@@ -126,6 +136,7 @@
       if (layerMenuOpen) layerMenuOpen = false;
       if (editing && adding && edge) onPlace(event.latlng.lat, normalizeLon(event.latlng.lng));
     });
+    instance.on('zoomend moveend', drawArrows);
     const resize = new ResizeObserver(() => instance.invalidateSize({ pan: false }));
     resize.observe(node);
     const onFullscreenChange = () => {
@@ -166,9 +177,61 @@
     map.setView([focusPoint.lat, focusPoint.lon], Math.max(map.getZoom(), 15), { animate: true });
   });
 
+  const arrowSpacing = 90;
+  const arrowSize = 4;
+  const maxArrows = 800;
+
+  // Draws small chevrons along each solid run, pointing in the direction of
+  // travel. They are spaced in screen pixels from the start of each run, so
+  // they stay put while panning and overlapping tracks stay distinguishable.
+  function drawArrows() {
+    if (!map) return;
+    arrowLayer.clearLayers();
+    const size = map.getSize();
+    const origin = map.containerPointToLayerPoint([0, 0]);
+    const view = L.bounds(origin.subtract([40, 40]), origin.add(size).add([40, 40]));
+    let total = 0;
+    for (const run of arrowRuns) {
+      const chevrons: L.LatLngTuple[][] = [];
+      const pixels = run.points.map((point) => map!.latLngToLayerPoint(point));
+      let next = arrowSpacing / 2;
+      let walked = 0;
+      for (let i = 1; i < pixels.length && total < maxArrows; i++) {
+        const from = pixels[i - 1];
+        const to = pixels[i];
+        const length = from.distanceTo(to);
+        if (length === 0) continue;
+        const dx = (to.x - from.x) / length;
+        const dy = (to.y - from.y) / length;
+        while (next <= walked + length && total < maxArrows) {
+          const along = next - walked;
+          const tip = L.point(from.x + dx * along, from.y + dy * along);
+          next += arrowSpacing;
+          if (!view.contains(tip)) continue;
+          const back = L.point(tip.x - dx * arrowSize * 1.3, tip.y - dy * arrowSize * 1.3);
+          const left = L.point(back.x - dy * arrowSize, back.y + dx * arrowSize);
+          const right = L.point(back.x + dy * arrowSize, back.y - dx * arrowSize);
+          chevrons.push([left, tip, right].map((point) => {
+            const latLng = map!.layerPointToLatLng(point);
+            return [latLng.lat, latLng.lng] as L.LatLngTuple;
+          }));
+          total++;
+        }
+        walked += length;
+      }
+      if (chevrons.length) {
+        const options = { pane: 'route-arrows', interactive: false, lineCap: 'round' as const, lineJoin: 'round' as const, fill: false };
+        // A track-colored outline with a white core reads on every base map.
+        L.polyline(chevrons, { ...options, color: run.color, weight: 5, opacity: 1 }).addTo(arrowLayer);
+        L.polyline(chevrons, { ...options, color: '#fff', weight: 1.8, opacity: 0.95 }).addTo(arrowLayer);
+      }
+    }
+  }
+
   function line(points: L.LatLngTuple[], color: string, dashed = false) {
     if (points.length < 2) return;
     L.polyline(points, {
+      pane: 'route-lines',
       color,
       weight: dashed ? 3 : 4,
       opacity: dashed ? 0.78 : 0.94,
@@ -180,6 +243,7 @@
   $effect(() => {
     if (!map) return;
     routeLayer.clearLayers();
+    arrowRuns = [];
     const points = route.points;
     const devices = route.devices ?? {};
     const { route: routeColor, gap: gapColor } = routeColors;
@@ -187,8 +251,9 @@
     function drawRun(stream: string) {
       const device = devices[stream];
       line(run, device?.color ?? routeColor);
+      if (run.length > 1) arrowRuns.push({ points: run, color: device?.color ?? routeColor });
       if (run.length === 1) {
-        L.circleMarker(run[0], { radius: 4, color: '#fff', weight: 1.5, fillColor: device?.color ?? routeColor, fillOpacity: 1, interactive: false })
+        L.circleMarker(run[0], { pane: 'route-lines', radius: 4, color: '#fff', weight: 1.5, fillColor: device?.color ?? routeColor, fillOpacity: 1, interactive: false })
           .addTo(routeLayer);
       }
     }
@@ -215,6 +280,7 @@
       L.marker(loc(route.latest), { icon: dot('latest', 20, device?.color), title: label.textContent, zIndexOffset: 300 })
         .bindPopup(label).addTo(routeLayer);
     }
+    drawArrows();
     if (!preview && (points.length > 0 || route.latest) && fitted !== fitKey) {
       fitted = fitKey;
       const bounds = L.latLngBounds(points.map(loc));

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
 const version = changelog.match(/^## \[(\d[^\]]*)\]/m)?.[1];
@@ -33,5 +34,16 @@ export default defineConfig({
       },
     },
   ],
-  build: { outDir: '../public/dist', emptyOutDir: true },
+  build: {
+    outDir: '../public/dist',
+    emptyOutDir: true,
+    // The server reads the manifest to serve only the share page's files without sign-in.
+    manifest: true,
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        share: fileURLToPath(new URL('./share.html', import.meta.url)),
+      },
+    },
+  },
 });

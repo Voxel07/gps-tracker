@@ -3,8 +3,8 @@
   import { onMount } from 'svelte';
   import DeviceForm from './DeviceForm.svelte';
   import DateTimeField from './DateTimeField.svelte';
-  import { api, calendarRange, downloadGPX, formatCoords, formatDate, json, message, parseDateRange, when, whenShort } from './model';
-  import type { Immich, Key, Range, RecentUpload, TrackingDevice } from './model';
+  import { api, calendarRange, downloadGPX, formatCoords, formatDate, formatPIN, heading, json, message, parseDateRange, when, whenShort } from './model';
+  import type { Immich, Key, Range, RecentUpload, Share, TrackingDevice } from './model';
 
   let {
     user,
@@ -48,6 +48,9 @@
   let error = $state('');
   let notice = $state('');
   let confirmRevoke = $state<number | null>(null);
+  let shares = $state<Share[]>([]);
+  let sharesLoading = $state(true);
+  let confirmUnshare = $state<number | null>(null);
   let exportFromDate = $state('');
   let exportToDate = $state('');
   let exportFromTime = $state('');
@@ -106,6 +109,7 @@
     setExportDates(selectedRange);
     void loadKeys();
     void loadDevices();
+    void loadShares();
     onRefreshRecent();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -130,6 +134,17 @@
       error = message(err);
     } finally {
       devicesLoading = false;
+    }
+  }
+
+  async function loadShares() {
+    sharesLoading = true;
+    try {
+      shares = await api<Share[]>('/api/shares');
+    } catch (err) {
+      error = message(err);
+    } finally {
+      sharesLoading = false;
     }
   }
 
@@ -417,6 +432,58 @@
             </div>
           {/if}
         {/if}
+      </section>
+
+      <section class="profile-card">
+        <div class="card-head">
+          <div>
+            <h3><Icon name="share" />Shared links</h3>
+            <p class="muted">People with a link and its PIN can view that route without signing in. Create links with Share in the route summary.</p>
+          </div>
+        </div>
+        {#if sharesLoading}
+          <p class="muted" role="status">Loading shared links…</p>
+        {:else if shares.length === 0}
+          <p class="muted">No shared links yet.</p>
+        {/if}
+        <div class="key-list">
+          {#each shares as item (item.id)}
+            {@const expired = item.expiresAt !== null && item.expiresAt <= Date.now()}
+            <div class="setting-row">
+              <div>
+                <div class="key-title">
+                  {#if item.device}<span class="device-swatch" style:background={item.device.color} aria-hidden="true"></span>{/if}
+                  <strong>{item.title}</strong>
+                  {#if expired}<span class="status-pill dup">Expired</span>{/if}
+                </div>
+                <small>{heading('Custom', item)} · {item.device?.name ?? (item.stream ? 'One route' : 'All routes')}</small>
+                <small>{item.expiresAt ? (expired ? 'Expired ' : 'Expires ') + when(item.expiresAt) : 'Never expires'}{expired ? '' : ' · PIN '}{#if !expired}<code class="share-pin">{formatPIN(item.pin)}</code>{/if}</small>
+              </div>
+              <div class="inline-form">
+                {#if confirmUnshare === item.id}
+                  <button type="button" onclick={() => confirmUnshare = null}>Cancel</button>
+                  <button
+                    type="button"
+                    class="danger"
+                    disabled={working}
+                    onclick={() => action(async () => {
+                      await api('/api/shares/' + item.id, { method: 'DELETE' });
+                      confirmUnshare = null;
+                      notice = expired ? 'Shared link removed.' : 'Shared link revoked. It no longer works.';
+                      await loadShares();
+                    })}
+                  >{expired ? 'Confirm remove' : 'Confirm revoke'}</button>
+                {:else}
+                  {#if !expired}
+                    <button type="button" onclick={() => copy(item.url)}>Copy link</button>
+                    <button type="button" onclick={() => copy(item.pin)}>Copy PIN</button>
+                  {/if}
+                  <button type="button" onclick={() => confirmUnshare = item.id}>{expired ? 'Remove' : 'Revoke'}</button>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
       </section>
 
       <section class="profile-card profile-card-wide">

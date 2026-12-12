@@ -23,6 +23,7 @@
     check: 'm5 12 4 4L19 6',
     expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
     shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
+    share: 'M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8.6 10.5l6.8-4M8.6 13.5l6.8 4',
   };
   let { name, size = 17 }: { name: keyof typeof paths; size?: number } = $props();
 </script>

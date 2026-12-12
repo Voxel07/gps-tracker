@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 12.12.2026
+
+### Added
+
+- **Public share links** let you share the route of the selected period, or a single route chosen with **Show only**, from the route summary. Viewers open the link and enter its 8-digit PIN to see the route on a map without signing in. After 5 wrong PINs the link locks for 15 minutes. Photos stay private. Links can expire after 1, 7 or 30 days, and you can copy the link and PIN or revoke the link under **Profile → Shared links**. A shared period that includes today updates as new points arrive.
+- **Direction arrows** on the tracks show which way you traveled, which helps when tracks overlap.
+
+### Fixed
+
+- **Save notices disappear** after a few seconds, when you change the period, or when you dismiss them. Before, a message such as "Saved 3 edited points." stayed until you switched views.
+- **Interrupted GPX exports** fail with an error instead of downloading a file that silently ends early.
+- **Partially saved edits** no longer fail again on retry. If saving stops partway, the points that were already saved are dropped from the unsaved changes and the route reloads.
+
 ## [0.0.9] - 29.11.2026
 
 ### Fixed

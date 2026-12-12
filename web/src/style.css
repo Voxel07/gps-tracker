@@ -55,7 +55,7 @@
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; }
 
-button, .sign-in {
+button, .sign-in, .button-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -71,7 +71,8 @@ button, .sign-in {
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
-button:hover:not(:disabled), .sign-in:hover { background: var(--button-hover); }
+button:hover:not(:disabled), .sign-in:hover, .button-link:hover { background: var(--button-hover); }
+.button-link { text-decoration: none; }
 button:disabled { cursor: default; opacity: 0.45; }
 
 .primary { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-accent); }
@@ -604,6 +605,8 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
   margin-top: 0.75rem;
   font-size: 0.86rem;
 }
+.feedback.dismissible { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding-right: 0.4rem; }
+.feedback.dismissible > button { min-height: 26px; width: 26px; margin: -0.2rem 0; border-color: transparent; background: transparent; color: var(--muted); }
 .feedback.error {
   background: var(--danger-bg);
   border-color: var(--danger-border);
@@ -969,3 +972,19 @@ input::file-selector-button {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+/* Sharing */
+.heading-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end; }
+.heading-actions button { min-height: 31px; padding: 0.25rem 0.55rem; font-size: 0.76rem; }
+.share-form { display: flex; flex-direction: column; gap: 0.65rem; }
+.share-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.76rem; font-weight: 600; color: var(--muted); }
+.share-form input, .share-form select { color: var(--text); font-weight: 400; font-size: 0.9rem; }
+.share-panel .setup .button-link { min-height: 36px; }
+.share-title { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.share-title h1 { overflow-wrap: anywhere; }
+.share-period { margin-top: 0.45rem; }
+.share-note { margin-top: 0.9rem; line-height: 1.6; }
+.share-pin { letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.pin-form { display: flex; flex-direction: column; gap: 0.65rem; }
+.pin-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.76rem; font-weight: 600; color: var(--muted); }
+.pin-form input { font: 600 1.35rem/1.2 var(--mono); letter-spacing: 0.3em; text-align: center; color: var(--text); }

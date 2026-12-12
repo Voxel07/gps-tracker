@@ -157,7 +157,7 @@ type photo struct {
 }
 
 const (
-	untaggedPhotoWindow = int64(5 * time.Minute / time.Millisecond)
+	untaggedPhotoWindow  = int64(5 * time.Minute / time.Millisecond)
 	geotaggedPhotoWindow = untaggedPhotoWindow * 3
 )
 

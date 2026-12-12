@@ -802,3 +802,34 @@ func TestWebAppRequiresSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestExportGPXAbortsOnReadError(t *testing.T) {
+	a, alice, _ := testApp(t)
+	// A value that cannot be read as a coordinate makes the export fail midway.
+	if _, err := a.db.Exec("PRAGMA ignore_check_constraints = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO points (user_id, stream, recorded_at, lat, lon) VALUES
+		(1, 'import-x-1', 1743498000000, 51.2, 0.1), (1, 'import-x-1', 1743498120000, 'broken', 0.11)`); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(a.routes())
+	defer server.Close()
+	req, err := http.NewRequest("GET", server.URL+"/api/export?from=1743465600000&to=1743552000000", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: "__Host-gps_session", Value: alice})
+	// Depending on how much was buffered, the client sees the failure either
+	// before the response starts or while reading the body. It must never get
+	// a complete, successful download.
+	res, err := server.Client().Do(req)
+	if err != nil {
+		return
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err == nil {
+		t.Fatalf("interrupted export completed normally with %d bytes: %s", len(body), body)
+	}
+}
