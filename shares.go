@@ -230,8 +230,9 @@ func (a *app) lookupShare(r *http.Request, token string) (activeShare, error) {
 }
 
 func publicShareHeaders(w http.ResponseWriter) {
-	// The token is in the URL, so never send it to tile servers or index it.
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// The token is in the URL path. strict-origin sends tile servers only the
+	// origin, which OpenStreetMap requires, and never the path with the token.
+	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "no-store")
 }

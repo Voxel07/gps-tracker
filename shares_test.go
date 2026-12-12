@@ -78,7 +78,7 @@ func TestPublicShareLinks(t *testing.T) {
 	}
 	view(walk.Token, "1234", 401)
 	public := view(walk.Token, walk.PIN, 200)
-	if public.Header().Get("Referrer-Policy") != "no-referrer" || public.Header().Get("Cache-Control") != "no-store" {
+	if public.Header().Get("Referrer-Policy") != "strict-origin" || public.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("public share response may leak or cache the token")
 	}
 	shared := decode[struct {

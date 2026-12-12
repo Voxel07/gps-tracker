@@ -4,6 +4,7 @@
   import L from 'leaflet';
   import { importPreviewColor, mapLayers, when } from './model';
   import type { Edge, MapLayerId, Photo, Point, PreviewPoint, Route, Waypoint } from './model';
+  import type { Snippet } from 'svelte';
 
   type Props = {
     route: Route;
@@ -26,6 +27,8 @@
     onMoveWaypoint: (index: number, lat: number, lon: number) => void;
     onPhotoOpen: (photo: Photo) => void;
     onChangeLayer: (id: MapLayerId) => void;
+    /** Overlays such as notifications, kept inside the map so they also show in full screen. */
+    children?: Snippet;
   };
 
   let {
@@ -49,6 +52,7 @@
     onMoveWaypoint,
     onPhotoOpen,
     onChangeLayer,
+    children,
   }: Props = $props();
 
   let node: HTMLDivElement;
@@ -501,6 +505,8 @@
       {/each}
     </ul>
   {/if}
+
+  {@render children?.()}
 
   <button
     type="button"

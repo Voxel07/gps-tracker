@@ -10,12 +10,14 @@
     routeLabel,
     defaultTitle,
     onClose,
+    onNotify,
   }: {
     range: Range;
     stream: string | null;
     routeLabel: string;
     defaultTitle: string;
     onClose: () => void;
+    onNotify: (text: string) => void;
   } = $props();
 
   const day = 24 * 60 * 60 * 1000;
@@ -30,7 +32,6 @@
   let expiryDays = $state(7);
   let working = $state(false);
   let error = $state('');
-  let notice = $state('');
   let created = $state<Share | null>(null);
   const live = $derived(range.to > Date.now());
   const canNativeShare = typeof navigator.share === 'function';
@@ -39,7 +40,6 @@
     event.preventDefault();
     working = true;
     error = '';
-    notice = '';
     try {
       created = await api<Share>('/api/shares', json('POST', {
         title,
@@ -58,9 +58,9 @@
   async function copy(value: string, what: string) {
     try {
       await navigator.clipboard.writeText(value);
-      notice = what + ' copied to clipboard.';
+      onNotify(what + ' copied to clipboard.');
     } catch {
-      notice = 'Select the ' + what.toLowerCase() + ' to copy it.';
+      onNotify('Select the ' + what.toLowerCase() + ' to copy it.');
     }
   }
 
@@ -68,7 +68,7 @@
     try {
       await navigator.share({ title: item.title, url: item.url });
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) notice = 'Sharing failed. Copy the link instead.';
+      if (!(err instanceof DOMException && err.name === 'AbortError')) error = 'Sharing failed. Copy the link instead.';
     }
   }
 </script>
@@ -128,5 +128,4 @@
   {/if}
 
   {#if error}<p class="feedback error" role="alert">{error}</p>{/if}
-  {#if notice}<p class="feedback" role="status">{notice}</p>{/if}
 </section>

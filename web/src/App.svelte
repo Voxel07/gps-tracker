@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
+  import { fly } from 'svelte/transition';
   import brandMark from './tracker.svg';
   import RouteMap from './RouteMap.svelte';
   import ProfilePage from './ProfilePage.svelte';
@@ -87,8 +88,9 @@
 
   let loading = $state(false);
   let saving = $state(false);
-  let feedback = $state('');
-  let feedbackTimer = 0;
+  let toasts = $state<{ id: number; text: string }[]>([]);
+  let toastSeq = 0;
+  let rangeError = $state('');
   let routeError = $state('');
   let editError = $state('');
   let signinError = $state('');
@@ -103,6 +105,9 @@
   let confirmDelete = $state(false);
   let pendingEdits = $state<Record<number, Waypoint>>({});
   let waypoints = $state<Waypoint[]>([]);
+  // Where new waypoints attach: after the latest one (walking forward from the
+  // older fix) or before the earliest one (walking back from the newer fix).
+  let placeFromNewer = $state(false);
   let shareTarget = $state<string | null>(null);
 
   const selected = $derived(view === 'Custom' ? custom : calendarRange(view, anchor));
@@ -150,11 +155,16 @@
     };
   });
 
-  // Success notices fade after a few seconds. Validation messages stay until fixed.
-  function notify(text: string, persist = false) {
-    feedback = text;
-    window.clearTimeout(feedbackTimer);
-    if (text && !persist) feedbackTimer = window.setTimeout(() => feedback = '', 5000);
+  // Every pop-up notice shows in the top right of the map and fades after a few
+  // seconds. Errors stay next to the controls they belong to.
+  function notify(text: string) {
+    const id = ++toastSeq;
+    toasts = [...toasts.slice(-2), { id, text }];
+    window.setTimeout(() => dismissToast(id), 5000);
+  }
+
+  function dismissToast(id: number) {
+    toasts = toasts.filter((toast) => toast.id !== id);
   }
 
   function toggleTheme() {
@@ -347,23 +357,22 @@
   function selectView(next: View) {
     view = next;
     anchor = new Date();
-    notify('');
+    rangeError = '';
   }
 
   function applyCustom(event: SubmitEvent) {
     event.preventDefault();
     const next = parseDateRange(fromDate, fromTime, toDate, toTime);
     if (!next) {
-      notify('Enter valid dates and times with the end on or after the start.', true);
+      rangeError = 'Enter valid dates and times with the end on or after the start.';
       return;
     }
     custom = next;
-    notify('');
+    rangeError = '';
   }
 
   function beginEdit() {
     resetDrafts();
-    notify('');
     editRoute = emptyRoute;
     const target = shownStream ?? route;
     let editRange = selected;
@@ -411,7 +420,8 @@
 
   function placeWaypoint(lat: number, lon: number) {
     if (!edge || saving || waypoints.length >= 100) return;
-    const next = [...waypoints, { lat, lon, time: 0 }];
+    const placed = { lat, lon, time: 0 };
+    const next = placeFromNewer ? [placed, ...waypoints] : [...waypoints, placed];
     if (edge.right.time - edge.left.time <= next.length) {
       editError = 'There is no room for another recording time between these points.';
       return;
@@ -424,10 +434,12 @@
     if (!edge || saving || waypoints.length >= 100) return;
     const leftPos = pendingEdits[edge.left.id] ?? edge.left;
     const rightPos = pendingEdits[edge.right.id] ?? edge.right;
-    const prev = waypoints.length > 0 ? waypoints[waypoints.length - 1] : leftPos;
-    const lat = (prev.lat + rightPos.lat) / 2;
-    const deltaLon = ((rightPos.lon - prev.lon + 540) % 360) - 180;
-    const lon = ((prev.lon + deltaLon / 2 + 540) % 360) - 180;
+    // Halve the gap that is still open on the side where points are being added.
+    const from = placeFromNewer ? (waypoints[0] ?? rightPos) : (waypoints[waypoints.length - 1] ?? leftPos);
+    const to = placeFromNewer ? leftPos : rightPos;
+    const lat = (from.lat + to.lat) / 2;
+    const deltaLon = ((to.lon - from.lon + 540) % 360) - 180;
+    const lon = ((from.lon + deltaLon / 2 + 540) % 360) - 180;
     placeWaypoint(lat, lon);
   }
 
@@ -634,7 +646,6 @@
           {#if view !== 'Custom'}
             <button type="button" class="square" aria-label={'Previous ' + view.toLowerCase()} disabled={editing} onclick={() => {
               if (view !== 'Custom') anchor = adjacent(view, anchor, -1);
-              notify('');
             }}><Icon name="left" /></button>
           {/if}
           <div class="period">
@@ -644,7 +655,6 @@
           {#if view !== 'Custom'}
             <button type="button" class="square" aria-label={'Next ' + view.toLowerCase()} disabled={editing || current} onclick={() => {
               if (view !== 'Custom') anchor = adjacent(view, anchor, 1);
-              notify('');
             }}><Icon name="right" /></button>
           {/if}
         </div>
@@ -662,12 +672,7 @@
           </form>
         {/if}
 
-        {#if feedback}
-          <p class="feedback dismissible" role="status">
-            <span>{feedback}</span>
-            <button type="button" class="mini-remove" aria-label="Dismiss message" onclick={() => notify('')}><Icon name="close" size={14} /></button>
-          </p>
-        {/if}
+        {#if rangeError}<p class="feedback error" role="alert">{rangeError}</p>{/if}
         {#if routeError}<p class="feedback error" role="alert">{routeError}</p>{/if}
         {#if editError}<p class="feedback error" role="alert">{editError}</p>{/if}
 
@@ -737,7 +742,30 @@
                   <div><small>From</small><strong>{whenShort(edge.left.time)}</strong></div>
                   <div><small>To</small><strong>{whenShort(edge.right.time)}</strong></div>
                 </div>
-                <p>Tap the map in order to place points, drag placed markers to fine-tune, or insert an automatic midpoint.</p>
+                <div class="mode-tabs" role="radiogroup" aria-label="Place new points starting from">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!placeFromNewer}
+                    class:active={!placeFromNewer}
+                    disabled={saving}
+                    onclick={() => placeFromNewer = false}
+                  >From older →</button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={placeFromNewer}
+                    class:active={placeFromNewer}
+                    disabled={saving}
+                    onclick={() => placeFromNewer = true}
+                  >← From newer</button>
+                </div>
+                <p>
+                  {placeFromNewer
+                    ? 'Tap the map starting next to the newer fix and work back in time. Each tap goes before the points you already placed.'
+                    : 'Tap the map starting next to the older fix and work forward in time. Each tap goes after the points you already placed.'}
+                  Drag placed markers to fine-tune, or insert an automatic midpoint.
+                </p>
                 <div class="edit-actions">
                   <button type="button" disabled={saving || waypoints.length >= 100} onclick={addMidpoint}>+ Insert midpoint</button>
                   <button type="button" disabled={saving} onclick={() => { edge = null; waypoints = []; editError = ''; }}>Change section</button>
@@ -952,6 +980,7 @@
                 routeLabel={shownStream ? routeName(shownStream.stream) : 'All routes in this period'}
                 defaultTitle={(shownStream && route.devices[shownStream.stream] ? route.devices[shownStream.stream].name + ' · ' : '') + heading(view, selected)}
                 onClose={() => shareTarget = null}
+                onNotify={notify}
               />
             {/key}
           {/if}
@@ -1019,7 +1048,17 @@
         }}
         onPhotoOpen={openPhotoLightbox}
         onChangeLayer={changeLayer}
-      />
+      >
+        <div class="map-toasts" role="status" aria-live="polite">
+          {#each toasts as toast (toast.id)}
+            <div class="map-toast" transition:fly={{ x: 24, duration: 180 }}>
+              <Icon name="check" size={15} />
+              <span>{toast.text}</span>
+              <button type="button" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}><Icon name="close" size={13} /></button>
+            </div>
+          {/each}
+        </div>
+      </RouteMap>
     </section>
   </main>
 </div>

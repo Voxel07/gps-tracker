@@ -518,6 +518,39 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
 /* CSS fallback for browsers without the Fullscreen API; also applies alongside it. */
 .map-wrapper.fullscreen { position: fixed; inset: 0; z-index: 1100; background: var(--map-bg); }
 .map-wrapper.fullscreen .map-fullscreen { top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); }
+/* Pop-up notifications: left of the full screen button, above the map. */
+.map-toasts {
+  position: absolute;
+  top: 14px;
+  right: 60px;
+  z-index: 645;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  width: min(22rem, calc(100% - 230px));
+  pointer-events: none;
+}
+.map-toast {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 0.35rem 0.35rem 0.35rem 0.7rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  box-shadow: 0 3px 12px #01040940;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  pointer-events: auto;
+}
+.map-toast > .icon { color: var(--accent); }
+.map-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.map-toast > button { min-height: 26px; width: 26px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); flex: none; }
+.map-wrapper.fullscreen .map-toasts { top: max(14px, env(safe-area-inset-top)); right: calc(max(14px, env(safe-area-inset-right)) + 46px); }
 .map-wrapper.fullscreen .map-layer-control { top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); }
 
 .map-dot {
@@ -605,8 +638,6 @@ button:active:not(:disabled), .sign-in:active { translate: 0 1px; }
   margin-top: 0.75rem;
   font-size: 0.86rem;
 }
-.feedback.dismissible { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding-right: 0.4rem; }
-.feedback.dismissible > button { min-height: 26px; width: 26px; margin: -0.2rem 0; border-color: transparent; background: transparent; color: var(--muted); }
 .feedback.error {
   background: var(--danger-bg);
   border-color: var(--danger-border);
@@ -951,6 +982,8 @@ input::file-selector-button {
     padding: 0.9rem 0.9rem max(1.1rem, env(safe-area-inset-bottom));
   }
   .map-area { order: 1; }
+  /* The map is narrow here: show notices under the layer button instead. */
+  .map-toasts, .map-wrapper.fullscreen .map-toasts { top: 62px; left: 14px; right: 60px; width: auto; align-items: stretch; }
   /* Photos are already shown as markers on the map; a second list would only
      steal map height and resize it whenever a period has or lacks photos. */
   .photo-panel { display: none; }

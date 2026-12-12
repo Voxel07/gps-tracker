@@ -36,7 +36,7 @@ To use a release image, set `TRACKER_IMAGE` to `ghcr.io/<owner>/<repo>:<version>
 ## Edit and import
 
 - Use **Edit route** to drag a fix and save its corrected position. Select an edited point to restore the imported or recorded coordinates.
-- Choose **Add waypoints**, then select a dashed gap or the fix immediately before the intended gap. Tap the map in route order and adjust the suggested recording times if needed. The added points are estimates.
+- Choose **Add waypoints**, then select a dashed gap or the fix immediately before the intended gap. Tap the map in route order, starting at the older fix or, with **← From newer**, at the newer fix. Adjust the suggested recording times if needed. The added points are estimates.
 - Open **Import GPS data** from Profile to preview GPX tracks or GPSLogger CSV exports on the map. Choose a tracking device or add one from the import form. Device colors apply to both imported tracks and live uploads and can be changed under **Tracking devices**.
 - CSV headers must identify time, latitude, and longitude. Supported timestamps include ISO 8601 values with a time zone. Imports accept up to 100 MiB and 500,000 points. A repeat import skips fixes already stored for your account.
 - For detailed editing in dense history, use a shorter custom date range. The overview samples long routes while the editor uses the individual recorded fixes.
